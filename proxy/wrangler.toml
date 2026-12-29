@@ -25,3 +25,5 @@ class_name = "WindyCache"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["WindyCache"]
+
+# Workers Builds deploys from main.
