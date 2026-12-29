@@ -24,7 +24,13 @@ jobs:
           fi
           echo "Source root: $SRC"
           cp -a "$SRC"/. .
-          rm -f live-globe-cameras-upload.zip .github/workflows/bootstrap-unzip.yml
+          mkdir -p pending-workflows
+          for f in .github/workflows/*; do
+            b=$(basename "$f")
+            if [ "$b" != "bootstrap-unzip.yml" ]; then mv "$f" pending-workflows/; fi
+          done
+          ls -la pending-workflows
+          rm -f live-globe-cameras-upload.zip
           ls -la
           test -f index.html
           git config user.name "github-actions[bot]"
