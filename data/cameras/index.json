@@ -1,0 +1,151 @@
+{
+ "total": 46856,
+ "rawTotal": 79521,
+ "countries": 23,
+ "withImage": 37902,
+ "withStream": 9296,
+ "note": "https media only; http-only rows dropped (mixed content on GitHub Pages); OSIRIS APRR dropped (weak license provenance)",
+ "sources": {
+  "open-eagle-eye": {
+   "label": "Open Eagle Eye registry",
+   "license": "MIT registry, GeoNames CC BY 4.0 derived fields; images belong to the publishing operators",
+   "count": 25151,
+   "rawCount": 26893
+  },
+  "opentrafficcammap-v1": {
+   "label": "OpenTrafficCamMap (legacy v1)",
+   "license": "MIT dataset; images belong to the publishing authorities",
+   "count": 12055,
+   "rawCount": 30237
+  },
+  "live-environment-streams": {
+   "label": "Live Environment Streams",
+   "license": "Data CC BY 4.0 with per-camera operator attribution; streams belong to road authorities",
+   "count": 6168,
+   "rawCount": 6619
+  },
+  "opentrafficcammap": {
+   "label": "OpenTrafficCamMap (master)",
+   "license": "MIT dataset; images belong to the publishing authorities",
+   "count": 2159,
+   "rawCount": 6672
+  },
+  "github-opentrafficcammap": {
+   "label": "OpenTrafficCamMap (US DOT cameras)",
+   "license": "MIT dataset; images belong to the publishing authorities",
+   "count": 1182,
+   "rawCount": 6711
+  },
+  "github-gordios45-trafficvision": {
+   "label": "Oklahoma TrafficVision via gordios45/collector",
+   "license": "Apache-2.0 collector; Oklahoma DOT / OU ITS TrafficVision feed",
+   "count": 141,
+   "rawCount": 360
+  }
+ },
+ "topCountries": [
+  [
+   "US",
+   40062
+  ],
+  [
+   "ES",
+   1930
+  ],
+  [
+   "ZA",
+   1004
+  ],
+  [
+   "HK",
+   921
+  ],
+  [
+   "FI",
+   864
+  ],
+  [
+   "GB",
+   555
+  ],
+  [
+   "ID",
+   329
+  ],
+  [
+   "NZ",
+   258
+  ],
+  [
+   "AU",
+   245
+  ],
+  [
+   "BR",
+   205
+  ],
+  [
+   "TH",
+   155
+  ],
+  [
+   "NO",
+   95
+  ],
+  [
+   "SG",
+   90
+  ],
+  [
+   "TW",
+   53
+  ],
+  [
+   "JP",
+   42
+  ],
+  [
+   "CA",
+   19
+  ],
+  [
+   "CH",
+   12
+  ],
+  [
+   "DE",
+   11
+  ],
+  [
+   "FR",
+   2
+  ],
+  [
+   "AT",
+   1
+  ],
+  [
+   "IT",
+   1
+  ],
+  [
+   "RU",
+   1
+  ],
+  [
+   "SA",
+   1
+  ]
+ ],
+ "chunks": [
+  "chunk-00.json",
+  "chunk-01.json",
+  "chunk-02.json",
+  "chunk-03.json",
+  "chunk-04.json",
+  "chunk-05.json",
+  "chunk-06.json",
+  "chunk-07.json",
+  "chunk-08.json"
+ ]
+}
