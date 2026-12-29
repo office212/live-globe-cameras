@@ -1,0 +1,39 @@
+name: Windy key check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query Windy for Israel webcams (counts only)
+        env:
+          WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WINDY_API_KEY:-}" ]; then
+            echo "::error::WINDY_API_KEY secret is not set on this repository."
+            exit 1
+          fi
+          http=$(curl -sS -o /tmp/windy.json -w '%{http_code}' \
+            -H "x-windy-api-key: ${WINDY_API_KEY}" \
+            "https://api.windy.com/webcams/api/v3/webcams?countries=IL&limit=50&offset=0")
+          echo "Windy HTTP status: ${http}"
+          if [ "${http}" != "200" ]; then
+            echo "::error::Windy returned HTTP ${http} (key rejected or quota)."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          with open('/tmp/windy.json', encoding='utf-8') as fh:
+              data = json.load(fh)
+          webcams = data.get('webcams') or []
+          total = data.get('total')
+          print(f"Israel webcams returned in this page: {len(webcams)}")
+          print(f"Israel webcams total reported by Windy: {total}")
+          PY
