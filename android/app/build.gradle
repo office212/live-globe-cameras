@@ -8,7 +8,7 @@ android {
         minSdk 26
         targetSdk 34
         // CI sets these from the release tag (v1.2.3 -> code 10203).
-        versionCode (System.getenv('VERSION_CODE') ?: '1') as int
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
         versionName System.getenv('VERSION_NAME') ?: '0.1.0'
     }
     signingConfigs {
