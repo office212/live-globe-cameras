@@ -104,8 +104,9 @@
    * it never moves (refreshSec is 60s for 90% of them). */
   function score(cam) {
     var f = fields(cam);
-    if (!f.streamUrl) return f.imageUrl ? 0 : -100;
-    var s = 100;
+    var dead = cam && cam.dead ? -200 : 0;     /* failed data/health.json checks */
+    if (!f.streamUrl) return (f.imageUrl ? 0 : -100) + dead;
+    var s = 100 + dead;
     if (f.imageUrl) s += 40;               /* poster + fallback exists */
     var host = hostOf(f.streamUrl);
     if (hostMatches(host, GOOD_HOSTS)) s += 30;
@@ -126,6 +127,8 @@
       .map(function (x) { return x.cam; });
   }
 
+  function isBadHost(cam) { return hostMatches(hostOf(fields(cam).streamUrl), BAD_HOSTS); }
+
   /* Native HLS only where it is the real engine (Safari / iOS).
    * Chrome's canPlayType('application/vnd.apple.mpegurl') can answer
    * "maybe" while native playback of live playlists is unreliable, so
@@ -144,7 +147,7 @@
   function play(video, cam, callbacks) {
     callbacks = callbacks || {};
     var f = fields(cam);
-    if (current) current.destroy();
+    if (current && !callbacks.shared) current.destroy(); /* shared: camera wall, many at once */
 
     var destroyed = false;
     var settled = false;        /* onPlaying or onFallback already fired */
@@ -204,7 +207,7 @@
       },
       isPlaying: function () { return playing && !destroyed; }
     };
-    current = handle;
+    if (!callbacks.shared) current = handle;
 
     if (!video || !f.streamUrl) {
       /* Defer so callers can finish wiring UI before the callback. */
@@ -327,6 +330,7 @@
   window.CamPlayer = {
     play: play,
     isStream: isStream,
+    isBadHost: isBadHost,
     rank: rank,
     score: score,
     destroy: function () { if (current) current.destroy(); }

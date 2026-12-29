@@ -1,0 +1,27 @@
+# Always deploy with this file. Without it the Worker has no rate limit and no
+# shared cache, and then it answers 503 by design.
+#
+#   npx wrangler deploy --config proxy/wrangler.toml
+#
+# The key is a secret, typed once and never written here:
+#   npx wrangler secret put WINDY_API_KEY --config proxy/wrangler.toml
+name = "live-globe-cameras-windy"
+main = "windy-worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+# no public address for old versions, which had no protection
+preview_urls = false
+
+# per IP address, per Cloudflare location, approximate
+[[ratelimits]]
+name = "IP_LIMIT"
+namespace_id = "2121"
+simple = { limit = 30, period = 60 }
+
+[[durable_objects.bindings]]
+name = "WINDY_CACHE"
+class_name = "WindyCache"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WindyCache"]

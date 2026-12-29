@@ -55,6 +55,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -87,6 +88,14 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     static final String SITE_BASE = "https://office212.github.io/live-globe-cameras/";
     static final String DATA_BASE = SITE_BASE + "data/cameras/";
+    // Holds the Windy key; image links are fetched fresh, never shipped in the APK.
+    static final String WINDY_PROXY = "https://live-globe-cameras-windy.ccdesign-nys.workers.dev";
+    // The only countries the proxy answers for, see proxy/windy-worker.js.
+    static final List<String> WINDY_COUNTRIES = Arrays.asList("IL", "GR", "IN", "TR", "MX", "AR", "NL", "KR");
+    // Tells the proxy this is the app. It is public, not a secret.
+    static final String APP_ID = "com.noetuc.liveglobecameras";
+    static final int SURPRISE_TRIES = 6;
+    static final int STREAM_TIMEOUT_MS = 15000;
     // live-globe tokens, identical to the web version
     static final int NIGHT = 0xFF070A12, SURFACE = 0xFF0F1422, RAISED = 0xFF1A2133;
     static final int LINE = 0xFF262F47, TEXT = 0xFFF2EFE8, MUTED = 0xFF8C93A6;
@@ -117,14 +126,40 @@ public class MainActivity extends Activity {
         String name, country, city, source, imageUrl, streamUrl, type, pageUrl, region;
         double lat, lng;
         int refreshSec;
+        boolean approx, dead;
         String searchKey = "";
+        void buildSearchKey() {
+            searchKey = (name + " " + city + " " + region + " " + country
+                    + " " + countryHe(country)).toLowerCase(Locale.ROOT);
+        }
+        String key() {
+            return camKey("windy".equals(source) ? pageUrl : hasImage() ? imageUrl : streamUrl);
+        }
+        /** The same link the site shares, see camHash() in js/app.js. */
+        String link() {
+            return SITE_BASE + "#cam=" + key() + ("windy".equals(source) ? "&windy=" + country : "");
+        }
         String id() { return source + ":" + lat + "," + lng + ":" + name; }
         boolean hasStream() { return streamUrl != null && !streamUrl.isEmpty(); }
         boolean hasImage() { return imageUrl != null && !imageUrl.isEmpty(); }
         boolean usable() { return hasImage() || hasStream(); }
     }
 
+    /** cyrb53 in base 36, identical to hashKey() in js/app.js. */
+    static String camKey(String s) {
+        int h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+        for (int i = 0; i < s.length(); i++) {
+            h1 = (h1 ^ s.charAt(i)) * (int) 2654435761L;
+            h2 = (h2 ^ s.charAt(i)) * 1597334677;
+        }
+        h1 = ((h1 ^ (h1 >>> 16)) * (int) 2246822507L) ^ ((h2 ^ (h2 >>> 13)) * (int) 3266489909L);
+        h2 = ((h2 ^ (h2 >>> 16)) * (int) 2246822507L) ^ ((h1 ^ (h1 >>> 13)) * (int) 3266489909L);
+        return Long.toString(((h2 & 0x1FFFFFL) << 32) | (h1 & 0xFFFFFFFFL), 36);
+    }
+
     final List<Camera> cameras = new ArrayList<>();
+    final Set<String> windyAsked = new HashSet<>();
+    AlertDialog cameraDialog;
     final Map<String, List<Camera>> byCountry = new HashMap<>();
     final ExecutorService io = Executors.newFixedThreadPool(4);
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -133,7 +168,7 @@ public class MainActivity extends Activity {
     ListView list;
     ArrayAdapter<String> adapter;
     List<Camera> shown = new ArrayList<>();
-    String country = "US";
+    String country = "IL";
     EditText searchBox;
     final Map<Double, List<double[]>> clusterCache = new HashMap<>();
     SharedPreferences prefs;
@@ -444,9 +479,10 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
-    /** Stream (live video) cameras first, stable within each group. */
+    /** Stream (live video) cameras first, dead ones last, stable within each group. */
     static void streamFirst(List<Camera> items) {
-        Collections.sort(items, (a, b) -> Boolean.compare(b.hasStream(), a.hasStream()));
+        Collections.sort(items, (a, b) -> a.dead != b.dead ? Boolean.compare(a.dead, b.dead)
+                : Boolean.compare(b.hasStream(), a.hasStream()));
     }
 
     // ---------- data (shared with the web version) ----------
@@ -469,8 +505,8 @@ public class MainActivity extends Activity {
                             c.imageUrl = t.optString(6); c.streamUrl = t.optString(7);
                             c.type = t.optString(8); c.refreshSec = t.optInt(9, 60);
                             c.pageUrl = t.optString(10); c.region = t.optString(11);
-                            c.searchKey = (c.name + " " + c.city + " " + c.region + " " + c.country
-                                    + " " + countryHe(c.country)).toLowerCase(Locale.ROOT);
+                            c.approx = t.optInt(12) == 1;
+                            c.buildSearchKey();
                             out.add(c);
                         }
                         return out;
@@ -484,22 +520,81 @@ public class MainActivity extends Activity {
                 }
                 if (all.isEmpty()) throw new Exception("no chunks loaded");
                 final int failedChunks = failed;
+                markDead(all);
                 ui.post(() -> {
                     cameras.clear(); cameras.addAll(all);
-                    byCountry.clear(); clusterCache.clear();
+                    byCountry.clear(); clusterCache.clear(); windyAsked.clear();
                     for (Camera c : all) byCountry.computeIfAbsent(c.country, k -> new ArrayList<>()).add(c);
-                    status.setText(String.format(Locale.US, "%,d מצלמות ציבוריות · %d מדינות",
-                            cameras.size(), byCountry.size())
-                            + (failedChunks > 0 ? " (חלק מהנתונים לא נטען)" : ""));
+                    dataNote = failedChunks > 0 ? " (חלק מהנתונים לא נטען)" : "";
+                    paintStatus();
                     globe.invalidate();
                     String q = searchBox.getText().toString();
                     if (q.trim().length() >= 2) showSearch(q); else showCountry(country);
+                    loadWindy("IL");
                 });
             } catch (Exception e) {
                 ui.post(() -> status.setText("המצלמות לא נטענו. בדקו את החיבור לאינטרנט והקישו כאן לניסיון נוסף."));
             }
         });
     }
+
+    String dataNote = "";
+    void paintStatus() {
+        status.setText(String.format(Locale.US, "%,d מצלמות ציבוריות · %d מדינות",
+                cameras.size(), byCountry.size()) + dataNote);
+    }
+
+    /** Cameras that failed the project's health check go last. Optional file. */
+    static void markDead(List<Camera> all) {
+        try {
+            JSONObject health = new JSONObject(fetchText(SITE_BASE + "data/health.json"));
+            JSONObject fails = health.getJSONObject("fails");
+            if (fails.length() == 0) return;
+            int strikes = health.optInt("strikes", 3);
+            for (Camera c : all) c.dead = fails.optInt(c.key()) >= strikes;
+        } catch (Exception ignored) {
+            // without it every camera counts as alive
+        }
+    }
+
+    /** Windy cameras of one country, asked once, like loadWindy() on the site. */
+    void loadWindy(String code) {
+        if (!WINDY_COUNTRIES.contains(code) || cameras.isEmpty() || !windyAsked.add(code)) return;
+        io.execute(() -> {
+            try {
+                JSONArray arr = new JSONObject(fetchText(WINDY_PROXY + "/?countries=" + code, APP_ID))
+                        .getJSONArray("cameras");
+                List<Camera> found = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    Camera c = new Camera();
+                    c.name = o.optString("name"); c.lat = o.optDouble("lat"); c.lng = o.optDouble("lng");
+                    c.country = o.optString("country", code); c.city = o.optString("city");
+                    c.region = o.optString("region"); c.source = "windy";
+                    c.imageUrl = o.optString("imageUrl"); c.streamUrl = "";
+                    c.type = o.optString("type"); c.refreshSec = o.optInt("refreshSec", 300);
+                    c.pageUrl = o.optString("pageUrl");
+                    c.buildSearchKey();
+                    if (c.hasImage()) found.add(c);
+                }
+                if (found.isEmpty()) return;
+                ui.post(() -> {
+                    cameras.addAll(found);
+                    for (Camera c : found) byCountry.computeIfAbsent(c.country, k -> new ArrayList<>()).add(c);
+                    clusterCache.clear();
+                    paintStatus();
+                    globe.invalidate();
+                    // refresh only if this country's list is what is on screen
+                    if (country.equals(code) && sectionTitle.getText().toString().equals(countryTitle(code)))
+                        showCountry(code);
+                });
+            } catch (Exception e) {
+                // an older proxy serves only Israel; a network error may be retried
+                ui.post(() -> { if ("IL".equals(code)) windyAsked.remove(code); });
+            }
+        });
+    }
+    static String countryTitle(String code) { return "מצלמות · " + countryHe(code); }
 
     /**
      * World outline for the globe, from the same file the web version uses
@@ -565,8 +660,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    static String fetchText(String url) throws Exception {
+    static String fetchText(String url) throws Exception { return fetchText(url, null); }
+
+    static String fetchText(String url, String appId) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        if (appId != null) conn.setRequestProperty("X-LGC-App", appId);
         conn.setConnectTimeout(15000); conn.setReadTimeout(30000);
         try (BufferedReader r = new BufferedReader(
                 new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -595,8 +693,10 @@ public class MainActivity extends Activity {
         here.removeIf(c -> !c.usable());
         streamFirst(here);
         if (here.size() > 200) here = new ArrayList<>(here.subList(0, 200));
-        setShown(here, "מצלמות · " + countryHe(code));
-        if (here.isEmpty() && !cameras.isEmpty())
+        setShown(here, countryTitle(code));
+        boolean firstAsk = WINDY_COUNTRIES.contains(code) && !windyAsked.contains(code);
+        loadWindy(code);
+        if (here.isEmpty() && !cameras.isEmpty() && !firstAsk && !"IL".equals(code))
             Toast.makeText(this, "אין מצלמות מ" + countryHe(code) + " במאגר עדיין", Toast.LENGTH_SHORT).show();
     }
 
@@ -645,17 +745,72 @@ public class MainActivity extends Activity {
         if (out.isEmpty()) Toast.makeText(this, "עוד אין מצלמות שנצפו לאחרונה.", Toast.LENGTH_SHORT).show();
     }
 
-    void surprise() {
-        List<Camera> streams = new ArrayList<>(), usable = new ArrayList<>();
-        for (Camera c : cameras) {
-            if (!c.usable()) continue;
-            usable.add(c);
-            if (c.hasStream()) streams.add(c);
+    void surprise() { surprise(1); }
+
+    /** Balanced between countries, like surprise() on the site. */
+    void surprise(int tries) {
+        boolean wantVideo = Math.random() < 0.6;
+        Map<String, List<Camera>> groups = new HashMap<>();
+        for (int pass = 0; pass < 2 && groups.isEmpty(); pass++) {
+            for (Camera c : cameras) {
+                if (!c.usable() || c.dead || (pass == 0 && c.hasStream() != wantVideo)) continue;
+                groups.computeIfAbsent(c.country, k -> new ArrayList<>()).add(c);
+            }
         }
-        if (usable.isEmpty()) { Toast.makeText(this, "המצלמות עוד נטענות…", Toast.LENGTH_SHORT).show(); return; }
-        // mostly live video, sometimes a refreshing still from anywhere
-        List<Camera> pool = (!streams.isEmpty() && Math.random() < 0.75) ? streams : usable;
-        openCamera(pool.get((int) (Math.random() * pool.size())));
+        if (groups.isEmpty()) { Toast.makeText(this, "המצלמות עוד נטענות…", Toast.LENGTH_SHORT).show(); return; }
+        double total = 0;
+        for (List<Camera> g : groups.values()) total += Math.sqrt(g.size());
+        double r = Math.random() * total;
+        List<Camera> pool = null;
+        for (List<Camera> g : groups.values()) {
+            pool = g;
+            r -= Math.sqrt(g.size());
+            if (r <= 0) break;
+        }
+        openCamera(pool.get((int) (Math.random() * pool.size())), null, tries);
+    }
+
+    /** Up to 40 cameras around c, nearest first, starting with c itself. */
+    List<Camera> around(Camera c) {
+        double cos = Math.cos(Math.toRadians(c.lat));
+        Map<Camera, Double> dist = new HashMap<>();
+        for (Camera o : cameras) {
+            if (!o.usable() || o.dead || o == c) continue;
+            double dLng = ((o.lng - c.lng + 540) % 360 - 180) * cos, dLat = o.lat - c.lat;
+            dist.put(o, dLat * dLat + dLng * dLng);
+        }
+        List<Camera> out = new ArrayList<>(dist.keySet());
+        out.sort((a, b) -> Double.compare(dist.get(a), dist.get(b)));
+        out = new ArrayList<>(out.subList(0, Math.min(39, out.size())));
+        out.add(0, c);
+        return out;
+    }
+
+    void stepCamera(Camera c, List<Camera> from, int d) {
+        List<Camera> l = from != null && from.size() > 1 && from.contains(c) ? from : around(c);
+        openCamera(l.get((l.indexOf(c) + d + l.size()) % l.size()), l, 0);
+    }
+
+    void rememberRecent(Camera c) {
+        try {
+            JSONArray ids = new JSONArray(prefs.getString("recentIds", "[]"));
+            JSONArray out = new JSONArray();
+            out.put(c.id());
+            for (int i = 0; i < ids.length() && out.length() < 50; i++)
+                if (!ids.optString(i).equals(c.id())) out.put(ids.optString(i));
+            prefs.edit().putString("recentIds", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    Button darkBtn(String label, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14.5f);
+        b.setTextColor(TEXT);
+        b.setBackground(glass(12, RAISED, LINE));
+        b.setOnClickListener(click);
+        return b;
     }
 
     void pickCountry() {
@@ -682,15 +837,15 @@ public class MainActivity extends Activity {
     }
 
     // ---------- camera card ----------
-    void openCamera(Camera c) {
-        try {
-            JSONArray ids = new JSONArray(prefs.getString("recentIds", "[]"));
-            JSONArray out = new JSONArray();
-            out.put(c.id());
-            for (int i = 0; i < ids.length() && out.length() < 50; i++)
-                if (!ids.optString(i).equals(c.id())) out.put(ids.optString(i));
-            prefs.edit().putString("recentIds", out.toString()).apply();
-        } catch (Exception ignored) {}
+    void openCamera(Camera c) { openCamera(c, new ArrayList<>(shown), 0); }
+
+    /**
+     * from: the list that next/previous walk through, null for the neighbours.
+     * tries: above 0 for Surprise Me; a camera that fails is then replaced.
+     */
+    void openCamera(Camera c, List<Camera> from, int tries) {
+        if (cameraDialog != null) cameraDialog.dismiss();
+        if (tries == 0) rememberRecent(c);
         globe.setMarker(c.lat, c.lng);
         globe.flyTo(c.lat, c.lng, Math.max(globe.zoom, 1.7));
 
@@ -726,7 +881,9 @@ public class MainActivity extends Activity {
         name.setPadding(0, dp(12), 0, dp(2));
         box.addView(name);
         TextView meta = text(joinNonEmpty(" · ", c.city, c.region, countryHe(c.country))
-                + "\nמקור: " + c.source, 13.5f, MUTED, false);
+                + (c.approx ? " · מיקום משוער על המפה" : "")
+                + "\nמקור: " + ("windy".equals(c.source)
+                        ? "Webcams provided by windy.com, add a webcam" : c.source), 13.5f, MUTED, false);
         box.addView(meta);
         TextView state = text("", 13.5f, CAM, false);
         state.setPadding(0, dp(6), 0, 0);
@@ -737,6 +894,18 @@ public class MainActivity extends Activity {
         boolean[] imageBusy = {false};
         VideoView[] videoRef = {null};
         SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
+        boolean[] worked = {false};
+        Runnable onWorked = () -> {
+            if (!worked[0] && tries > 0) rememberRecent(c);
+            worked[0] = true;
+        };
+        // true if Surprise Me moved on to another camera
+        Callable<Boolean> skipIfSurprise = () -> {
+            if (worked[0] || tries == 0 || tries >= SURPRISE_TRIES) return false;
+            Toast.makeText(this, "המצלמה לא עלתה, קופצים למצלמה אחרת…", Toast.LENGTH_SHORT).show();
+            surprise(tries + 1);
+            return true;
+        };
 
         Runnable startImage = () -> {
             if (!c.hasImage()) {
@@ -759,13 +928,16 @@ public class MainActivity extends Activity {
                         loadImage(c.imageUrl, img,
                                 () -> {
                                     imageBusy[0] = false;
-                                    if (!closed[0]) state.setText("תמונה מתרעננת · עודכן "
-                                            + clock.format(new Date())
-                                            + " · מתרענן כל " + Math.max(10, c.refreshSec) + " שניות");
+                                    if (closed[0]) return;
+                                    onWorked.run();
+                                    state.setTextColor(CAM);
+                                    state.setText("נטענה ב־" + clock.format(new Date())
+                                            + " · נטענת שוב כל " + Math.max(10, c.refreshSec)
+                                            + " שניות. שעת הצילום תלויה במפעיל.");
                                 },
                                 () -> {
                                     imageBusy[0] = false;
-                                    if (!closed[0]) {
+                                    if (!closed[0] && !skipped(skipIfSurprise)) {
                                         state.setTextColor(MUTED);
                                         state.setText("התמונה לא נטענה כרגע. ייתכן שהמצלמה כבויה זמנית, ננסה שוב.");
                                     }
@@ -787,7 +959,8 @@ public class MainActivity extends Activity {
             state.setTextColor(MUTED);
             state.setText("מתחבר לזרם הווידאו מהמפעיל…");
             video.setOnPreparedListener(mp -> {
-                if (closed[0]) return;
+                if (closed[0] || videoRef[0] != video) return;
+                onWorked.run();
                 mp.setLooping(true); // short operator clips loop; HLS ignores the harm
                 video.start();
                 badge.setText("● LIVE · וידאו חי");
@@ -796,28 +969,47 @@ public class MainActivity extends Activity {
                 state.setTextColor(ONAIR);
                 state.setText("זרם וידאו חי ישירות מהמפעיל.");
             });
-            video.setOnErrorListener((mp, what, extra) -> {
-                if (closed[0]) return true;
-                media.removeView(video);
+            Runnable videoFailed = () -> {
+                if (closed[0] || videoRef[0] != video) return;
                 videoRef[0] = null;
+                video.stopPlayback();
+                media.removeView(video);
                 badge.setBackground(glass(999, 0xCC070A12, LINE));
                 if (c.hasImage()) {
                     state.setText("הזרם לא עלה כרגע, מוצגת תמונה מתרעננת.");
                     startImage.run();
-                } else {
+                } else if (!skipped(skipIfSurprise)) {
                     badge.setText("כבויה זמנית");
                     badge.setTextColor(MUTED);
                     state.setTextColor(MUTED);
                     state.setText("הזרם לא עלה כרגע. ייתכן שהמצלמה כבויה זמנית.");
                 }
-                return true;
-            });
+            };
+            // posted: the listener runs inside the VideoView that is being removed
+            video.setOnErrorListener((mp, what, extra) -> { timer.post(videoFailed); return true; });
+            timer.postDelayed(() -> { if (!worked[0]) videoFailed.run(); }, STREAM_TIMEOUT_MS);
             video.setVideoURI(Uri.parse(c.streamUrl));
             video.requestFocus();
             video.start();
         } else {
             startImage.run();
         }
+
+        // previous / share / next
+        LinearLayout steps = new LinearLayout(this);
+        steps.setOrientation(LinearLayout.HORIZONTAL);
+        steps.setPadding(0, dp(12), 0, 0);
+        Button[] stepBtns = {
+                darkBtn("→ הקודמת", v -> stepCamera(c, from, -1)),
+                darkBtn("שיתוף", v -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TEXT, c.name + "\n" + c.link()), "שיתוף"))),
+                darkBtn("הבאה ←", v -> stepCamera(c, from, 1))};
+        for (int i = 0; i < stepBtns.length; i++) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            if (i < stepBtns.length - 1) p.setMarginEnd(dp(8));
+            steps.addView(stepBtns[i], p);
+        }
+        box.addView(steps);
 
         // actions: favorite / source / close
         LinearLayout actions = new LinearLayout(this);
@@ -870,11 +1062,13 @@ public class MainActivity extends Activity {
         box.addView(actions);
 
         AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll).create();
+        cameraDialog = dialog;
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         dialog.setOnDismissListener(d -> {
             closed[0] = true;
             timer.removeCallbacksAndMessages(null);
             if (videoRef[0] != null) videoRef[0].stopPlayback();
+            if (cameraDialog == dialog) cameraDialog = null;
         });
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -883,6 +1077,10 @@ public class MainActivity extends Activity {
                     (int) (getResources().getDisplayMetrics().widthPixels * 0.94),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    static boolean skipped(Callable<Boolean> skip) {
+        try { return skip.call(); } catch (Exception e) { return false; }
     }
 
     void loadImage(String url, ImageView img, Runnable onOk, Runnable onFail) {
