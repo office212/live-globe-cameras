@@ -8,7 +8,7 @@ const fmt = n => Number(n || 0).toLocaleString('he-IL');
 /* Windy cameras are fetched fresh at runtime through a proxy that holds
    the API key (free-tier image URLs expire in ~10 minutes and must not
    be redistributed in static data). Empty = proxy not deployed yet. */
-const WINDY_PROXY_URL = '';
+const WINDY_PROXY_URL = 'https://live-globe-cameras-windy.ccdesign-nys.workers.dev';
 
 const state = {
   countries: [], byCode: new Map(), country: 'IL',
