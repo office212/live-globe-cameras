@@ -1,5 +1,5 @@
 /* גלובוס חי service worker: cache the app shell, never cache live streams/images. */
-const CACHE = 'live-globe-cameras-v1';
+const CACHE = 'live-globe-cameras-v2';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/globe.js',
   'vendor/topojson-client.min.js', 'vendor/hls.min.js', 'vendor/countries-110m.json',
   'assets/icon.svg', 'manifest.webmanifest', 'data/countries.json', 'data/fallback-il.json'];
