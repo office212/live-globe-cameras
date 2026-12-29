@@ -11,7 +11,9 @@ The richer record wins (stream+image > image > stream, longer name).
 """
 import json, re, sys
 from pathlib import Path
-from collections import Counter, defaultdict
+from collections import Counter
+
+from cleaning import clean
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / 'data' / 'raw'
@@ -44,6 +46,29 @@ def norm_name(s):
 def richness(c):
     return (2 if c.get('streamUrl') else 0) + (2 if c.get('imageUrl') else 0) \
         + (1 if c.get('city') else 0) + min(1, len(c.get('name') or '') / 40)
+
+FIELDS = ('name', 'lat', 'lng', 'country', 'city', 'source', 'imageUrl',
+          'streamUrl', 'type', 'refreshSec', 'pageUrl', 'region', 'approx')
+
+def from_tuple(t):
+    return dict(zip(FIELDS, list(t) + [0] * (len(FIELDS) - len(t))))
+
+def write_chunks(cams):
+    """Write chunk-*.json. A 13th field (1) is added only for approximate locations."""
+    for old in OUT.glob('chunk-*.json'):
+        old.unlink()
+    chunks = []
+    for i in range(0, len(cams), CHUNK_SIZE):
+        tuples = [[
+            c.get('name') or 'מצלמה', c['lat'], c['lng'], c.get('country') or '',
+            c.get('city') or '', c['source'], c.get('imageUrl') or '',
+            c.get('streamUrl') or '', c.get('type') or 'other',
+            int(c.get('refreshSec') or 60), c.get('pageUrl') or '', c.get('region') or ''
+        ] + ([1] if c.get('approx') else []) for c in cams[i:i + CHUNK_SIZE]]
+        name = f'chunk-{len(chunks):02d}.json'
+        (OUT / name).write_text(json.dumps(tuples, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        chunks.append(name)
+    return chunks
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
@@ -108,24 +133,12 @@ def main():
                     if not winner.get(field) and loser.get(field):
                         winner[field] = loser[field]
                 merged[target] = winner
-    cams = sorted(merged.values(), key=lambda c: (c.get('country') or 'ZZ', c.get('city') or '', c.get('name') or ''))
+    cams, clean_stats = clean(list(merged.values()))
+    print('cleaning:', clean_stats)
+    cams = sorted(cams, key=lambda c: (c.get('country') or 'ZZ', c.get('city') or '', c.get('name') or ''))
     per_source = Counter(c['source'] for c in cams)
     per_country = Counter(c['country'] for c in cams if c['country'])
-    # clear old chunks
-    for old in OUT.glob('chunk-*.json'):
-        old.unlink()
-    chunks = []
-    for i in range(0, len(cams), CHUNK_SIZE):
-        part = cams[i:i + CHUNK_SIZE]
-        tuples = [[
-            c.get('name') or 'מצלמה', c['lat'], c['lng'], c.get('country') or '',
-            c.get('city') or '', c['source'], c.get('imageUrl') or '',
-            c.get('streamUrl') or '', c.get('type') or 'other',
-            int(c.get('refreshSec') or 60), c.get('pageUrl') or '', c.get('region') or ''
-        ] for c in part]
-        name = f'chunk-{len(chunks):02d}.json'
-        (OUT / name).write_text(json.dumps(tuples, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-        chunks.append(name)
+    chunks = write_chunks(cams)
     sources = {}
     for src, count in per_source.most_common():
         label, lic = SOURCE_META.get(src, (src, ''))

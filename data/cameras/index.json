@@ -1,8 +1,8 @@
 {
- "total": 46856,
+ "total": 46760,
  "rawTotal": 79521,
  "countries": 23,
- "withImage": 37902,
+ "withImage": 37806,
  "withStream": 9296,
  "note": "https media only; http-only rows dropped (mixed content on GitHub Pages); OSIRIS APRR dropped (weak license provenance)",
  "sources": {
@@ -15,7 +15,7 @@
   "opentrafficcammap-v1": {
    "label": "OpenTrafficCamMap (legacy v1)",
    "license": "MIT dataset; images belong to the publishing authorities",
-   "count": 12055,
+   "count": 11959,
    "rawCount": 30237
   },
   "live-environment-streams": {
@@ -46,7 +46,7 @@
  "topCountries": [
   [
    "US",
-   40062
+   39966
   ],
   [
    "ES",
@@ -145,7 +145,6 @@
   "chunk-04.json",
   "chunk-05.json",
   "chunk-06.json",
-  "chunk-07.json",
-  "chunk-08.json"
+  "chunk-07.json"
  ]
 }

@@ -1,0 +1,35 @@
+name: Camera health
+
+# Once a day, checks 1/7 of the cameras (see tools/check_health.py for the
+# politeness rules) and commits data/health.json if it changed. Cameras that
+# are gone go last in lists and out of "Surprise me"; none are deleted.
+
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: camera-health
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check_health.py
+      - name: Commit the result
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git add data/health.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update camera health"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:$BRANCH"

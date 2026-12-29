@@ -15,7 +15,8 @@ const state = {
   cameras: [], camIndex: null, camByCountry: new Map(), sources: {},
   favorites: JSON.parse(localStorage.getItem('lgc-favorites') || '[]'),
   recent: JSON.parse(localStorage.getItem('lgc-recent') || '[]'),
-  hls: null, camTimer: null
+  camTimer: null, dead: new Set(), byKey: null, windy: new Map(), windyLimited: false,
+  mix: null, view: null, wall: []
 };
 const POPULAR = ['IL', 'US', 'GB', 'FR', 'DE', 'IT', 'ES', 'GR', 'JP', 'BR', 'IN', 'CA', 'AU', 'TR', 'MX', 'AR', 'NL', 'KR'];
 const TYPE_HE = { traffic: 'תנועה', weather: 'מזג אוויר', scenic: 'נוף', port: 'נמל', airport: 'שדה תעופה', city: 'עיר', beach: 'חוף', mountain: 'הרים', other: 'מצלמה' };
@@ -34,7 +35,7 @@ function toggleFav(item) {
   else state.favorites.unshift(item);
   saveLists();
   toast(isFav(item.id) ? 'נוסף למועדפים ⭐' : 'הוסר מהמועדפים');
-  renderRows(false);
+  renderRows();
 }
 function pushRecent(item) {
   state.recent = [item, ...state.recent.filter(r => r.id !== item.id)].slice(0, 60);
@@ -45,6 +46,23 @@ function countryName(code) {
   return c ? c.nameHe : code;
 }
 
+/* Stable id for links and data/health.json: cyrb53 of the media URL, base 36.
+   Must match cam_key() in tools/check_health.py and camKey() on Android. */
+function hashKey(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+function camKey(cam) {
+  return hashKey(cam.source === 'windy' ? cam.pageUrl : (cam.imageUrl || cam.streamUrl));
+}
+function usable(cam) { return !!(cam.imageUrl || cam.streamUrl); }
+
 /* ---------- data loading ---------- */
 async function loadCountries() {
   try {
@@ -54,8 +72,38 @@ async function loadCountries() {
   }
   state.byCode = new Map(state.countries.map(c => [c.code, c]));
 }
+async function loadHealth() {
+  try {
+    const h = await (await fetch('data/health.json')).json();
+    state.dead = new Set(Object.keys(h.fails || {}).filter(k => h.fails[k] >= (h.strikes || 3)));
+  } catch (e) { /* optional file: without it every camera counts as alive */ }
+}
+function addCameras(cams) {
+  for (const cam of cams) {
+    state.cameras.push(cam);
+    if (!state.camByCountry.has(cam.country)) state.camByCountry.set(cam.country, []);
+    state.camByCountry.get(cam.country).push(cam);
+  }
+  state.byKey = null;
+}
+function byKey(key) {
+  if (!state.byKey) state.byKey = new Map(state.cameras.map(c => [camKey(c), c]));
+  return state.byKey.get(key);
+}
+/* Saved cameras hold a copy of the data. Point them at the current record, so
+   fixed names, locations and image links reach favorites too. */
+function relinkSaved() {
+  const relink = f => {
+    const cam = f.cam && byKey(camKey(f.cam));
+    return cam ? camItem(cam) : f;
+  };
+  state.favorites = state.favorites.map(relink);
+  state.recent = state.recent.map(relink);
+  saveLists();
+}
 async function loadCameras() {
   try {
+    const health = loadHealth();
     const idx = await (await fetch('data/cameras/index.json')).json();
     state.camIndex = idx; state.sources = idx.sources || {};
     const chunks = await Promise.all(idx.chunks.map(async name => {
@@ -66,37 +114,46 @@ async function loadCameras() {
       all.push({
         name: t[0], lat: t[1], lng: t[2], country: t[3], city: t[4], source: t[5],
         imageUrl: t[6] || '', streamUrl: t[7] || '', type: t[8] || 'other',
-        refreshSec: t[9] || 60, pageUrl: t[10] || '', region: t[11] || ''
+        refreshSec: t[9] || 60, pageUrl: t[10] || '', region: t[11] || '', approx: !!t[12]
       });
     }
-    state.cameras = all;
-    for (const cam of all) {
-      if (!state.camByCountry.has(cam.country)) state.camByCountry.set(cam.country, []);
-      state.camByCountry.get(cam.country).push(cam);
-    }
-    Globe.setCameras(all);
-    updateLegend(); updateInfoCard(); renderRows(false);
-    loadWindy();
+    if (!all.length) throw new Error('no camera data');
+    await health;
+    if (state.dead.size) for (const cam of all) cam.dead = state.dead.has(camKey(cam));
+    addCameras(all);
+    relinkSaved();
+    renderCountryChips();
+    Globe.setCameras(state.cameras);
+    updateLegend(); updateInfoCard(); renderRows();
+    loadWindy('IL'); loadWindy(state.country);
+    openFromHash();
   } catch (e) {
     console.warn('cameras failed', e);
     $('#globeLegend').textContent = 'מצלמות: לא נטענו';
   }
 }
-async function loadWindy() {
-  if (!WINDY_PROXY_URL) return;
-  try {
-    const data = await (await fetch(WINDY_PROXY_URL + '?countries=IL')).json();
-    const cams = (data.cameras || []).filter(c => c.imageUrl);
-    if (!cams.length) return;
-    state.sources.windy = { label: 'Windy Webcams', license: 'Webcams provided by windy.com, add a webcam', count: cams.length };
-    for (const cam of cams) {
-      state.cameras.push(cam);
-      if (!state.camByCountry.has(cam.country)) state.camByCountry.set(cam.country, []);
-      state.camByCountry.get(cam.country).push(cam);
-    }
-    Globe.setCameras(state.cameras);
-    updateLegend(); updateInfoCard(); renderRows(false);
-  } catch (e) { console.warn('windy proxy failed', e); }
+/* One request per country, when it is first needed. An older proxy serves only
+   Israel and answers 400 for the rest; then we stop asking. */
+function loadWindy(code) {
+  if (!WINDY_PROXY_URL || !state.cameras.length) return Promise.resolve();
+  if (state.windy.has(code)) return state.windy.get(code);
+  if (state.windyLimited && code !== 'IL') return Promise.resolve();
+  const job = fetchWindy(code).catch(e => { console.warn('windy proxy failed', e); state.windy.delete(code); });
+  state.windy.set(code, job);
+  return job;
+}
+async function fetchWindy(code) {
+  const res = await fetch(WINDY_PROXY_URL + '?countries=' + code);
+  if (res.status === 400) { state.windyLimited = true; return; }
+  if (!res.ok) throw new Error('status ' + res.status);
+  const cams = ((await res.json()).cameras || []).filter(c => c.imageUrl);
+  if (!cams.length) return;
+  addCameras(cams);
+  const count = cams.length + (state.sources.windy ? state.sources.windy.count : 0);
+  state.sources.windy = { label: 'Windy Webcams', license: 'Webcams provided by windy.com, add a webcam', count };
+  relinkSaved();
+  Globe.setCameras(state.cameras);
+  updateLegend(); updateInfoCard(); renderCountryChips(); renderRows();
 }
 function updateLegend() {
   const n = state.cameras.length;
@@ -138,7 +195,39 @@ function emptyRow(msg) { return `<p class="row-empty">${esc(msg)}</p>`; }
 const itemRegistry = new Map();
 function register(items) { for (const it of items) itemRegistry.set(it.id, it); return items; }
 
-function renderRows(scrollTop = true) {
+/* Random picks that rotate between countries, so one big source does not fill
+   the row. Kept until the data or the country changes. */
+function spread(cams, n) {
+  const groups = new Map();
+  for (const c of cams) { if (!groups.has(c.country)) groups.set(c.country, []); groups.get(c.country).push(c); }
+  const lists = shuffle([...groups.values()]);
+  const out = [];
+  while (out.length < n && lists.length) {
+    for (let i = lists.length - 1; i >= 0 && out.length < n; i--) {
+      const l = lists[i];
+      out.push(l.splice(Math.floor(Math.random() * l.length), 1)[0]);
+      if (!l.length) lists.splice(i, 1);
+    }
+  }
+  return out;
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function worldMix(code) {
+  const tag = code + ':' + state.cameras.length;
+  if (!state.mix || state.mix.tag !== tag) {
+    const pool = state.cameras.filter(c => c.imageUrl && !c.dead && c.country !== code);
+    state.mix = {
+      tag,
+      scenic: spread(pool.filter(c => c.type !== 'traffic'), 24),
+      world: spread(pool.filter(c => c.type === 'traffic'), 24)
+    };
+  }
+  return state.mix;
+}
+function renderRows() {
   const code = state.country, name = countryName(code);
   const rows = [];
   const camsHere = state.camByCountry.get(code) || [];
@@ -146,13 +235,11 @@ function renderRows(scrollTop = true) {
   rows.push(rowHtml('cams', `מצלמות מ${name}`, camsHere.length ? `${fmt(camsHere.length)} מצלמות ציבוריות` : '',
     shown.length ? shown.map(camCard).join('') : emptyRow(state.cameras.length ? `אין מצלמות ציבוריות מ${name} במאגר עדיין. נסו מדינה אחרת, למשל ארצות הברית או ספרד.` : 'המצלמות נטענות…'),
     camsHere.length > 24 ? 'כל המצלמות' : ''));
-  const world = CamPlayer.rank(state.cameras.filter(c => (c.imageUrl || c.streamUrl) && c.country !== code));
-  const sample = [];
-  const step = Math.max(1, Math.floor(Math.min(world.length, 2400) / 24));
-  for (let i = 0; i < world.length && sample.length < 24; i += step) sample.push(world[i]);
-  if (sample.length) rows.push(rowHtml('camsworld', 'מצלמות מהעולם', 'וידאו חי קודם, אחר כך תמונות מתרעננות', sample.map(camCard).join(''), 'חיפוש מצלמות'));
+  const mix = worldMix(code);
+  if (mix.scenic.length) rows.push(rowHtml('camsscenic', 'נופים, נמלים ושדות תעופה', 'לא רק כבישים', mix.scenic.map(camCard).join('')));
+  if (mix.world.length) rows.push(rowHtml('camsworld', 'מצלמות מהעולם', 'ממדינות שונות', mix.world.map(camCard).join(''), 'חיפוש מצלמות'));
   const favCams = state.favorites.filter(f => f.kind === 'camera');
-  if (favCams.length) rows.push(rowHtml('favs', '⭐ המצלמות המועדפות שלי', '', favCams.slice(0, 24).map(favCard).join('')));
+  if (favCams.length) rows.push(rowHtml('favs', '⭐ המצלמות המועדפות שלי', '', favCams.slice(0, 24).map(favCard).join(''), favCams.length > 1 ? 'קיר מצלמות' : ''));
   $('#rows').innerHTML = rows.join('');
   bindCards();
 }
@@ -166,7 +253,11 @@ function bindCards() {
     el.onclick = e => {
       if (e.target.closest('[data-fav]')) return;
       const cam = findCamById(el.dataset.cam);
-      if (cam) openCamera(cam);
+      if (!cam) return;
+      // next/previous walk through the list the camera was opened from
+      const box = el.closest('.row-scroll, #camGrid, #searchOut, .cam-list');
+      const list = box ? [...box.querySelectorAll('[data-cam]')].map(x => findCamById(x.dataset.cam)).filter(Boolean) : null;
+      openCamera(cam, { list });
     };
   });
   $$('[data-fav]').forEach(el => {
@@ -181,6 +272,7 @@ function bindCards() {
   $$('[data-more]').forEach(el => el.onclick = () => {
     if (el.dataset.more === 'cams') openCameraBrowser(state.country);
     if (el.dataset.more === 'camsworld') openCameraBrowser('');
+    if (el.dataset.more === 'favs') openWall();
   });
 }
 function serializeFav(item) {
@@ -188,9 +280,10 @@ function serializeFav(item) {
   return rest;
 }
 function findCamById(id) {
-  const fav = state.favorites.find(x => x.id === id);
-  if (fav && fav.cam) return fav.cam;
-  return state.cameras.find(c => camId(c) === id);
+  const live = state.cameras.find(c => camId(c) === id);
+  if (live) return live;
+  const saved = [...state.favorites, ...state.recent].find(x => x.id === id);
+  return saved && saved.cam;
 }
 
 /* ---------- country / hero ---------- */
@@ -205,7 +298,8 @@ function selectCountry(code, fly = true) {
   if (fly) Globe.flyTo(c.lat, c.lng, code === 'IL' ? 1.12 : 1.02);
   $$('#countryChips .pill').forEach(p => p.classList.toggle('is-on', p.dataset.code === code));
   updateInfoCard();
-  renderRows(false);
+  renderRows();
+  loadWindy(code);
 }
 function updateInfoCard() {
   const c = state.byCode.get(state.country);
@@ -231,49 +325,161 @@ function updateInfoCard() {
     </div>`;
 }
 function renderCountryChips() {
-  $('#countryChips').innerHTML = POPULAR.filter(c => state.byCode.has(c))
-    .map(c => `<button class="pill${c === state.country ? ' is-on' : ''}" data-code="${c}">${esc(countryName(c))}</button>`).join('');
-  $$('#countryChips .pill').forEach(p => p.onclick = () => selectCountry(p.dataset.code));
+  // only countries that have cameras; before the data arrives, the familiar list
+  const has = c => (state.camByCountry.get(c) || []).length > 0;
+  let codes = POPULAR;
+  if (state.cameras.length) {
+    const bySize = [...state.camByCountry.keys()].sort((a, b) => state.camByCountry.get(b).length - state.camByCountry.get(a).length);
+    codes = [...new Set(['IL', ...POPULAR.filter(has), ...bySize])].slice(0, 18);
+  }
+  $('#countryChips').innerHTML = '<button class="pill tool" id="chipNear">📍 מצלמות לידי</button><button class="pill tool" id="chipWall">▦ קיר מצלמות</button>' +
+    codes.filter(c => state.byCode.has(c))
+      .map(c => `<button class="pill${c === state.country ? ' is-on' : ''}" data-code="${c}">${esc(countryName(c).replace(/ \(.*\)$/, ''))}</button>`).join('');
+  $$('#countryChips [data-code]').forEach(p => p.onclick = () => selectCountry(p.dataset.code));
+  $('#chipNear').onclick = openNearMe;
+  $('#chipWall').onclick = openWall;
 }
 
 /* ---------- camera sheet ---------- */
-function startStill(cam) {
-  const stage = $('#camStage');
+const SURPRISE_TRIES = 6;
+const clock = d => d.toLocaleTimeString('he-IL');
+function setUpdated(text) { const u = $('#camUpdated'); if (u) u.textContent = text; }
+
+/* view = the open camera: { cam, list, surprise }. Callbacks compare it with
+   state.view, so a slow answer never writes on a newer camera. */
+function startStill(view) {
+  const stage = $('#camStage'), cam = view.cam;
   if (!stage) return;
-  stage.innerHTML = `<img id="camImg" src="${esc(cam.imageUrl)}" alt="${esc(cam.name)}" referrerpolicy="no-referrer">
-    <span class="live-badge cam-badge still" style="position:absolute;top:10px;inset-inline-start:10px">תמונה מתרעננת</span>`;
+  stage.innerHTML = `<img id="camImg" alt="${esc(cam.name)}" referrerpolicy="no-referrer">
+    <span class="live-badge cam-badge still stage-badge">תמונה מתרעננת</span>`;
   const img = $('#camImg');
-  const upd = () => { const u = $('#camUpdated'); if (u) u.textContent = 'עודכן ' + new Date().toLocaleTimeString('he-IL') + ` · מתרענן כל ${cam.refreshSec || 60} שניות`; };
-  img.onload = upd;
-  img.onerror = () => { const u = $('#camUpdated'); if (u) u.textContent = 'התמונה לא נטענה כרגע. ייתכן שהמצלמה כבויה זמנית.'; };
-  upd();
+  const every = Math.max(10, cam.refreshSec || 60);
+  let loadedAt = null;
+  setUpdated('טוען תמונה…');
+  // The operator does not tell us when the picture was taken, only we know when we loaded it.
+  img.onload = () => {
+    if (state.view !== view) return;
+    clearTimeout(view.timeout);
+    loadedAt = new Date();
+    camOk(view);
+    setUpdated(`נטענה ב־${clock(loadedAt)} · נטענת שוב כל ${every} שניות. שעת הצילום תלויה במפעיל.`);
+  };
+  img.onerror = () => {
+    if (state.view !== view) return;
+    if (loadedAt) setUpdated(`הרענון האחרון נכשל. זו התמונה שנטענה ב־${clock(loadedAt)}.`);
+    else camFailed(view, 'התמונה של המצלמה הזו לא עולה כרגע אצל המפעיל.');
+  };
+  if (view.surprise) view.timeout = setTimeout(() => { if (state.view === view && !loadedAt) img.onerror(); }, 12000);
+  const stamp = () => cam.imageUrl + (cam.imageUrl.includes('?') ? '&' : '?') + '_t=' + Date.now();
+  img.src = cam.imageUrl;
   clearInterval(state.camTimer);
   state.camTimer = setInterval(() => {
-    const sep = cam.imageUrl.includes('?') ? '&' : '?';
-    img.src = cam.imageUrl + sep + '_t=' + Date.now();
-  }, Math.max(10, cam.refreshSec || 60) * 1000);
+    // load aside and swap, so a failed refresh keeps the last good picture
+    const next = new Image();
+    next.referrerPolicy = 'no-referrer';
+    next.onload = () => { if (state.view === view) img.src = next.src; };
+    next.onerror = () => { if (state.view === view) img.onerror(); };
+    next.src = stamp();
+  }, every * 1000);
 }
-function startOffline(cam) {
+function camOk(view) {
+  if (view.surprise && !view.saved) { view.saved = true; pushRecent(serializeFav(camItem(view.cam))); }
+}
+function camFailed(view, message) {
+  if (state.view !== view) return;
+  clearInterval(state.camTimer);
+  clearTimeout(view.timeout);
+  if (view.surprise && view.surprise < SURPRISE_TRIES) {
+    toast('המצלמה לא עלתה, קופצים למצלמה אחרת…');
+    surprise(view.surprise + 1);
+    return;
+  }
   const stage = $('#camStage');
   if (!stage) return;
   stage.innerHTML = `<div class="cam-offline"><span style="font-size:40px">📷</span>
-    <p>הזרם של המצלמה הזו לא עולה כרגע אצל המפעיל.</p>
-    <button class="btn-amber" id="camNext">מצלמה חיה אחרת</button></div>`;
-  const u = $('#camUpdated'); if (u) u.textContent = 'השידור כבוי או חסום כרגע. זה קורה במצלמות ציבוריות.';
-  $('#camNext').onclick = () => surprise();
+    <p>${esc(message)}</p>
+    <button class="btn-amber" id="camAnother">מצלמה חיה אחרת</button></div>`;
+  setUpdated('המצלמה כבויה או חסומה כרגע. זה קורה במצלמות ציבוריות.');
+  $('#camAnother').onclick = () => surprise();
 }
-function openCamera(cam) {
+function startVideo(view) {
+  const cam = view.cam;
+  setUpdated('מתחבר לזרם הווידאו מהמפעיל…');
+  CamPlayer.play($('#camVideo'), cam, {
+    onPlaying() {
+      if (state.view !== view) return;
+      const b = $('#camBadge'); if (b) { b.textContent = '● LIVE · וידאו חי'; b.classList.add('playing'); }
+      const l = $('#camLoading'); if (l) l.remove();
+      setUpdated('זרם וידאו חי מהמפעיל, זז עכשיו.');
+      camOk(view);
+    },
+    onFallback() {
+      if (state.view !== view) return;
+      if (cam.imageUrl) { startStill(view); toast('הווידאו לא עלה, עברנו לתמונה מתרעננת.'); }
+      else camFailed(view, 'הזרם של המצלמה הזו לא עולה כרגע אצל המפעיל.');
+    }
+  });
+}
+function distanceKm(aLat, aLng, bLat, bLng) {
+  const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLng = (bLng - aLng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function nearest(lat, lng, n) {
+  return state.cameras.filter(c => usable(c) && !c.dead)
+    .map(cam => ({ cam, km: distanceKm(lat, lng, cam.lat, cam.lng) }))
+    .sort((a, b) => a.km - b.km).slice(0, n);
+}
+function stepCamera(d) {
+  const view = state.view;
+  if (!view) return;
+  if (!view.list || view.list.length < 2) view.list = [view.cam, ...nearest(view.cam.lat, view.cam.lng, 40).map(x => x.cam).filter(c => c !== view.cam)];
+  const i = view.list.findIndex(c => camId(c) === camId(view.cam));
+  openCamera(view.list[(i + d + view.list.length) % view.list.length], { list: view.list });
+}
+function camLink(cam) {
+  return location.origin + location.pathname + camHash(cam);
+}
+function camHash(cam) {
+  // Windy cameras are not in the static data, so the link says which country to load
+  return '#cam=' + camKey(cam) + (cam.source === 'windy' ? '&windy=' + cam.country : '');
+}
+async function shareCamera(cam) {
+  const url = camLink(cam);
+  if (navigator.share) {
+    try { await navigator.share({ title: cam.name, text: `${cam.name} · ${countryName(cam.country)}`, url }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast('הקישור למצלמה הועתק'); }
+  catch (e) { prompt('קישור למצלמה:', url); }
+}
+async function openFromHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const key = p.get('cam');
+  if (!key) return;
+  const windy = p.get('windy');
+  if (windy && /^[A-Z]{2}$/.test(windy)) await loadWindy(windy);
+  if (new URLSearchParams(location.hash.slice(1)).get('cam') !== key) return; // moved on meanwhile
+  const cam = byKey(key);
+  // the globe stays underneath, so Back closes the camera and not the site
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!cam) { toast('המצלמה שבקישור כבר לא במאגר.'); return; }
+  if (cam.country !== state.country) selectCountry(cam.country, false);
+  Globe.flyTo(cam.lat, cam.lng, 2.2);
+  openCamera(cam);
+}
+function openCamera(cam, { list = null, surprise: tries = 0 } = {}) {
   const item = camItem(cam);
-  pushRecent(serializeFav(item));
+  if (!tries) pushRecent(serializeFav(item));
   const srcLabel = (state.sources[cam.source] && state.sources[cam.source].label) || cam.source;
-  const hasStream = !!(cam.streamUrl);
+  const hasStream = !!cam.streamUrl;
   openSheet(cam.name, `
     <div class="cam-stage" id="camStage">
-      ${hasStream ? '<video id="camVideo" controls playsinline muted autoplay></video><span class="live-badge cam-badge" id="camBadge" style="position:absolute;top:10px;inset-inline-start:10px">מתחבר לזרם…</span><span class="cam-loading" id="camLoading"></span>'
-        : `<img id="camImg" src="${esc(cam.imageUrl)}" alt="${esc(cam.name)}" referrerpolicy="no-referrer"><span class="live-badge cam-badge still" style="position:absolute;top:10px;inset-inline-start:10px">תמונה מתרעננת</span>`}
+      ${hasStream ? '<video id="camVideo" controls playsinline muted autoplay></video><span class="live-badge cam-badge stage-badge" id="camBadge">מתחבר לזרם…</span><span class="cam-loading" id="camLoading"></span>' : ''}
     </div>
+    <div class="cam-step"><button class="btn-dark" id="camPrev">→ הקודמת</button><button class="btn-dark" id="camNext">הבאה ←</button></div>
     <p class="cam-meta">
-      ${esc([cam.city, cam.region, countryName(cam.country)].filter(Boolean).join(' · '))}<br>
+      ${esc([cam.city, cam.region, countryName(cam.country)].filter(Boolean).join(' · '))}${cam.approx ? ' · <span class="amber">מיקום משוער על המפה</span>' : ''}<br>
       סוג: ${esc(TYPE_HE[cam.type] || 'מצלמה')} · מקור: ${esc(srcLabel)}<br>
       ${cam.source === 'live-environment-streams' ? 'קרדיט: Live Environment Streams (CC BY 4.0), הזרם שייך לרשות הדרכים המפרסמת.<br>' : ''}
       ${cam.source === 'open-eagle-eye' ? 'קרדיט: Open Eagle Eye registry (MIT), נתוני מקום נגזרים מ־GeoNames (CC BY 4.0).<br>' : ''}
@@ -282,45 +488,112 @@ function openCamera(cam) {
     </p>
     <div class="cam-actions">
       <button class="btn-amber" id="camFav">${isFav(item.id) ? '★ במועדפים' : '☆ הוספה למועדפים'}</button>
+      <button class="btn-dark" id="camShare">שיתוף</button>
       <button class="btn-dark" id="camFly">הצגה על הגלובוס</button>
       ${cam.pageUrl ? `<a class="btn-dark" style="text-decoration:none" href="${esc(cam.pageUrl)}" target="_blank" rel="noopener">המקור המקורי ↗</a>` : ''}
       ${cam.imageUrl ? `<a class="btn-dark" style="text-decoration:none" href="${esc(cam.imageUrl)}" target="_blank" rel="noopener">תמונה מלאה ↗</a>` : ''}
-    </div>`);
+    </div>`, camHash(cam));
+  const view = state.view = { cam, list, surprise: tries };
+  $('#camPrev').onclick = () => stepCamera(-1);
+  $('#camNext').onclick = () => stepCamera(1);
+  $('#camShare').onclick = () => shareCamera(cam);
   $('#camFav').onclick = () => { toggleFav(serializeFav(item)); $('#camFav').textContent = isFav(item.id) ? '★ במועדפים' : '☆ הוספה למועדפים'; };
   $('#camFly').onclick = () => { closeSheet(); Globe.flyTo(cam.lat, cam.lng, 3.2); window.scrollTo({ top: 0, behavior: 'smooth' }); };
-  clearInterval(state.camTimer);
-  if (window.CamPlayer) CamPlayer.destroy();
-  if (hasStream) {
-    $('#camUpdated').textContent = 'מתחבר לזרם הווידאו מהמפעיל…';
-    CamPlayer.play($('#camVideo'), cam, {
-      onPlaying() {
-        const b = $('#camBadge'); if (b) { b.textContent = '● LIVE · וידאו חי'; b.classList.add('playing'); }
-        const l = $('#camLoading'); if (l) l.remove();
-        const u = $('#camUpdated'); if (u) u.textContent = 'זרם וידאו חי מהמפעיל, זז עכשיו.';
-      },
-      onFallback() {
-        if (cam.imageUrl) { startStill(cam); toast('הווידאו לא עלה, עברנו לתמונה מתרעננת.'); }
-        else startOffline(cam);
-      }
-    });
-  } else if (cam.imageUrl) {
-    startStill(cam);
+  if (hasStream) startVideo(view); else startStill(view);
+}
+
+/* ---------- near me & camera wall ---------- */
+function openCameraList(title, note, items) {
+  openSheet(title, `<p class="cam-meta" style="margin-top:0">${esc(note)}</p><div class="cam-list">${items.map(({ cam, km }) => {
+    const it = camItem(cam);
+    if (km != null) it.sub = `${km < 10 ? km.toFixed(1) : fmt(Math.round(km))} ק״מ · ${it.sub}`;
+    return camListRow(it);
+  }).join('')}</div>`);
+}
+function openNearMe() {
+  if (!state.cameras.length) { toast('המצלמות עוד נטענות…'); return; }
+  if (!navigator.geolocation) { toast('הדפדפן לא תומך במיקום.'); return; }
+  toast('מאתר את המיקום שלכם…');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const { latitude, longitude } = pos.coords;
+    Globe.flyTo(latitude, longitude, 2.2);
+    openCameraList('מצלמות לידי', 'המיקום נשאר במכשיר ולא נשלח לשום מקום.', nearest(latitude, longitude, 40));
+  }, err => {
+    toast(err.code === 1 ? 'בלי הרשאת מיקום אי אפשר למצוא מצלמות לידכם.' : 'לא הצלחנו לאתר את המיקום.');
+  }, { timeout: 10000, maximumAge: 300000 });
+}
+const WALL_MAX = 9;
+function openWall() {
+  const cams = state.favorites.filter(f => f.cam && usable(f.cam)).slice(0, WALL_MAX).map(f => f.cam);
+  if (!cams.length) {
+    openSheet('קיר מצלמות', '<p class="row-empty">הקיר מציג עד 9 מצלמות מועדפות במקביל. לחצו ☆ על מצלמות כדי להוסיף אותן.</p>');
+    return;
   }
+  openSheet('קיר מצלמות', `<p class="cam-meta" style="margin-top:0">${fmt(cams.length)} מצלמות מהמועדפים, במקביל. לחצו על מצלמה לפתיחה.</p>
+    <div class="cam-wall">${cams.map((c, i) => `<button class="wall-tile" data-wall="${i}" aria-label="${esc(c.name)}"><span class="wall-media"></span><span class="wall-name">${esc(c.name)}</span></button>`).join('')}</div>`);
+  $$('[data-wall]').forEach(el => {
+    const cam = cams[+el.dataset.wall], media = el.querySelector('.wall-media');
+    el.onclick = () => openCamera(cam, { list: cams });
+    const off = () => { media.innerHTML = '<span class="wall-off">לא עולה כרגע</span>'; };
+    const still = () => {
+      if (!cam.imageUrl) { off(); return; }
+      media.innerHTML = '<img alt="" referrerpolicy="no-referrer">';
+      const img = media.firstChild;
+      let ok = false;
+      img.onload = () => { ok = true; };
+      img.onerror = () => { if (!ok) off(); };
+      img.src = cam.imageUrl;
+      const timer = setInterval(() => {
+        const next = new Image();
+        next.referrerPolicy = 'no-referrer';
+        next.onload = () => { if (img.isConnected) img.src = next.src; };
+        next.src = cam.imageUrl + (cam.imageUrl.includes('?') ? '&' : '?') + '_t=' + Date.now();
+      }, Math.max(10, cam.refreshSec || 60) * 1000);
+      state.wall.push(() => clearInterval(timer));
+    };
+    if (!cam.streamUrl) { still(); return; }
+    media.innerHTML = '<video muted playsinline autoplay></video>';
+    const handle = CamPlayer.play(media.firstChild, cam, { shared: true, onFallback: still });
+    state.wall.push(() => handle.destroy());
+  });
 }
 
 /* ---------- sheets ---------- */
-function openSheet(title, html) {
+/* Every open sheet is one history entry, so the phone's Back button closes it. */
+function stopMedia() {
+  clearInterval(state.camTimer);
+  if (state.view) clearTimeout(state.view.timeout);
+  state.view = null;
+  state.wall.forEach(stop => stop());
+  state.wall = [];
+  if (window.CamPlayer) CamPlayer.destroy();
+}
+function openSheet(title, html, hash = '') {
+  stopMedia();
+  const url = location.pathname + location.search + hash;
+  if ($('#sheet-backdrop').hidden) history.pushState({ sheet: true }, '', url);
+  else history.replaceState({ sheet: true }, '', url);
   $('#sheet-title').textContent = title;
   $('#sheet-body').innerHTML = html;
+  $('#sheet-body').scrollTop = 0;
   $('#sheet-backdrop').hidden = false;
   bindCards();
 }
-function closeSheet() {
+function hideSheet() {
+  if ($('#sheet-backdrop').hidden) return;
   $('#sheet-backdrop').hidden = true;
-  clearInterval(state.camTimer);
-  if (window.CamPlayer) CamPlayer.destroy();
-  const v = $('#camVideo');
-  if (v) { v.pause(); v.removeAttribute('src'); }
+  stopMedia();
+  $('#sheet-body').innerHTML = '';
+  $$('.bottom-nav button').forEach(x => x.classList.toggle('is-on', x.dataset.nav === 'home'));
+}
+function closeSheet() {
+  if ($('#sheet-backdrop').hidden) return;
+  hideSheet();
+  if (history.state && history.state.sheet) history.back();
+}
+function onPopState() {
+  hideSheet();
+  if (location.hash.includes('cam=') && state.cameras.length) openFromHash();
 }
 function openCountryPicker() {
   const sorted = [...state.countries].sort((a, b) => ((state.camByCountry.get(b.code) || []).length - (state.camByCountry.get(a.code) || []).length) || a.nameHe.localeCompare(b.nameHe, 'he'));
@@ -408,9 +681,11 @@ function openLibrary() {
   const rec = state.recent.filter(f => f.kind === 'camera');
   openSheet('ספרייה', `
     <div class="section-label">⭐ מצלמות מועדפות (${fmt(favs.length)})</div>
+    ${favs.length > 1 ? '<button class="btn-dark" id="libWall" style="margin-bottom:10px">▦ קיר מצלמות</button>' : ''}
     ${favs.length ? favs.map(camListRow).join('') : '<p class="row-empty">עוד אין מועדפים. לחצו ☆ על מצלמה.</p>'}
     <div class="section-label">אחרונות</div>
     ${rec.length ? rec.slice(0, 20).map(camListRow).join('') : '<p class="row-empty">עוד לא פתחתם מצלמה.</p>'}`);
+  if ($('#libWall')) $('#libWall').onclick = openWall;
 }
 
 function openAbout() {
@@ -431,11 +706,20 @@ function openAbout() {
 }
 
 /* ---------- surprise ---------- */
-function surprise() {
-  const ranked = CamPlayer.rank(state.cameras.filter(c => c.imageUrl || c.streamUrl));
-  if (!ranked.length) { toast('המצלמות עוד נטענות…'); return; }
-  const pool = ranked.slice(0, Math.min(3000, ranked.length));
-  openCamera(pool[Math.floor(Math.random() * pool.length)]);
+/* Balanced between countries (square root of their size) and between video and
+   stills, without cameras known to be dead. A camera that does not start is
+   replaced by another one, see camFailed(). */
+function surprise(tries = 1) {
+  const live = state.cameras.filter(c => usable(c) && !c.dead && !(c.streamUrl && !c.imageUrl && CamPlayer.isBadHost(c)));
+  if (!live.length) { toast('המצלמות עוד נטענות…'); return; }
+  const wantVideo = Math.random() < 0.6;
+  const kind = live.filter(c => !!c.streamUrl === wantVideo);
+  const groups = new Map();
+  for (const c of kind.length ? kind : live) { if (!groups.has(c.country)) groups.set(c.country, []); groups.get(c.country).push(c); }
+  const lists = [...groups.values()];
+  let r = Math.random() * lists.reduce((sum, l) => sum + Math.sqrt(l.length), 0);
+  const list = lists.find(l => (r -= Math.sqrt(l.length)) <= 0) || lists[0];
+  openCamera(list[Math.floor(Math.random() * list.length)], { surprise: tries });
 }
 
 /* ---------- init ---------- */
@@ -443,13 +727,21 @@ function greeting() {
   const h = new Date().getHours();
   return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
 }
+/* Many sources put several cameras on one point; show them all, not just one. */
+function openSpot(cam) {
+  const same = state.cameras.filter(c => usable(c) && Math.abs(c.lat - cam.lat) < 0.0002 && Math.abs(c.lng - cam.lng) < 0.0002);
+  if (same.length < 2) { openCamera(cam); return; }
+  openCameraList(`${fmt(same.length)} מצלמות בנקודה הזו`,
+    cam.approx ? 'המקור מסר רק עיר או מדינה, לכן המיקום על המפה משוער.' : [cam.city, countryName(cam.country)].filter(Boolean).join(' · '),
+    CamPlayer.rank(same).slice(0, 300).map(c => ({ cam: c })));
+}
 async function init() {
   $('#greeting').textContent = greeting();
   await loadCountries();
   renderCountryChips();
   await Globe.init($('#globe'), {
     onPick(hit) {
-      if (hit.type === 'camera') openCamera(hit.camera);
+      if (hit.type === 'camera') openSpot(hit.camera);
       else if (hit.type === 'cluster') { Globe.flyTo(hit.lat, hit.lng, Math.min(6, Globe.center().zoom * 1.9)); toast(`${fmt(hit.count)} מצלמות כאן. מתקרב…`); }
       else if (hit.type === 'country') selectCountry(hit.country.code);
     }
@@ -466,11 +758,18 @@ async function init() {
   $('#btnAbout').onclick = openAbout;
   $('#btnSources').onclick = openAbout;
   $('#btnPickCountry').onclick = openCountryPicker;
-  $('#btnSurprise').onclick = surprise;
+  $('#btnSurprise').onclick = () => surprise();
   $('#topCountry').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   $('#sheet-close').onclick = closeSheet;
   $('#sheet-backdrop').onclick = e => { if (e.target.id === 'sheet-backdrop') closeSheet(); };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+  window.addEventListener('popstate', onPopState);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeSheet();
+    if (e.target.closest('input, select, video')) return;
+    if (state.view && e.key === 'ArrowLeft') stepCamera(1);
+    if (state.view && e.key === 'ArrowRight') stepCamera(-1);
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card[data-cam]')) { e.preventDefault(); e.target.click(); }
+  });
   $('#zoomIn').onclick = () => Globe.zoomBy(1.35);
   $('#zoomOut').onclick = () => Globe.zoomBy(0.74);
   $('#zoomHome').onclick = () => { const c = state.byCode.get(state.country); if (c) Globe.flyTo(c.lat, c.lng, 1.05); };
@@ -482,13 +781,13 @@ async function init() {
 
 
   $$('.bottom-nav button').forEach(b => b.onclick = () => {
-    $$('.bottom-nav button').forEach(x => x.classList.toggle('is-on', x === b));
     const nav = b.dataset.nav;
     if (nav === 'home') window.scrollTo({ top: 0, behavior: 'smooth' });
     if (nav === 'browse') openCountryPicker();
     if (nav === 'search') openSearch();
     if (nav === 'library') openLibrary();
     if (nav === 'about') openAbout();
+    $$('.bottom-nav button').forEach(x => x.classList.toggle('is-on', x === b));
   });
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

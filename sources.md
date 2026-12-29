@@ -12,19 +12,19 @@
 
 ### מה נאסף בפועל
 
-**46,856 מצלמות אחרי ניקוי כפילויות, מ־23 מדינות.** נאספו 79,521 שורות גולמיות ממאגרי GitHub. נשמרו רק שורות עם תמונה או זרם ב־https (מדיה ב־http נחסמת בדפי https, ושורות עם מיקום בלבד לא יכולות להציג תמונה), ואז בוצע ניקוי כפילויות לפי כתובת המדיה או לפי קואורדינטות ושם.
+**46,760 מצלמות אחרי ניקוי כפילויות, מ־23 מדינות.** נאספו 79,521 שורות גולמיות ממאגרי GitHub. נשמרו רק שורות עם תמונה או זרם ב־https (מדיה ב־http נחסמת בדפי https, ושורות עם מיקום בלבד לא יכולות להציג תמונה), ואז בוצע ניקוי כפילויות לפי כתובת המדיה או לפי קואורדינטות ושם.
 
-ביקורת נתונים הורידה שורות http בלבד ומקור אחד עם מקור רישיון חלש (OSIRIS APRR, הוסר לגמרי). המספרים כאן הם המספרים הכנים אחרי הביקורת, מתוך `data/cameras/index.json`: **37,902** מצלמות עם תמונה חיה, **9,296** עם זרם וידאו (חלק כוללות את שניהם).
+ביקורת נתונים הורידה שורות http בלבד ומקור אחד עם מקור רישיון חלש (OSIRIS APRR, הוסר לגמרי). המספרים כאן הם המספרים הכנים אחרי הביקורת, מתוך `data/cameras/index.json`: **37,806** מצלמות עם תמונה חיה, **9,296** עם זרם וידאו (חלק כוללות את שניהם).
 
 | מקור (GitHub) | רישיון | גולמי | באפליקציה |
 |---|---|---:|---:|
 | Open Eagle Eye registry | MIT registry, GeoNames CC BY 4.0 derived fields; images belong to the publishing operators | 26,893 | **25,151** |
-| OpenTrafficCamMap (legacy v1) | MIT dataset; images belong to the publishing authorities | 30,237 | **12,055** |
+| OpenTrafficCamMap (legacy v1) | MIT dataset; images belong to the publishing authorities | 30,237 | **11,959** |
 | Live Environment Streams | Data CC BY 4.0 with per-camera operator attribution; streams belong to road authorities | 6,619 | **6,168** |
 | OpenTrafficCamMap (master) | MIT dataset; images belong to the publishing authorities | 6,672 | **2,159** |
 | OpenTrafficCamMap (US DOT cameras) | MIT dataset; images belong to the publishing authorities | 6,711 | **1,182** |
 | Oklahoma TrafficVision via gordios45/collector | Apache-2.0 collector; Oklahoma DOT / OU ITS TrafficVision feed | 360 | **141** |
-| **סך הכול באפליקציה** | | | **46,856** |
+| **סך הכול באפליקציה** | | | **46,760** |
 
 ### קרדיטים
 
@@ -34,11 +34,11 @@
 
 ### מצלמות לפי מדינה
 
-ארצות הברית היא 40,062 מצלמות, כ־86% מהסך הכול. **ישראל: 0 מצלמות בשלב 1, בכנות.** לא כי אין מצלמות ציבוריות בישראל, יש ויש, אלא כי מאגרי GitHub הפתוחים שנאספו כאן באמת לא מכילים אף שורה מישראל (אומת בנתונים הגולמיים), ולא הומצא שום דבר. ראו "ישראל: למה 0 ומה הצעד הבא" למטה.
+ארצות הברית היא 39,966 מצלמות, כ־86% מהסך הכול. **ישראל: 0 מצלמות במאגר הסטטי, בכנות** (כ־23 נטענות בזמן אמת מ־Windy). לא כי אין מצלמות ציבוריות בישראל, יש ויש, אלא כי מאגרי GitHub הפתוחים שנאספו כאן באמת לא מכילים אף שורה מישראל (אומת בנתונים הגולמיים), ולא הומצא שום דבר. ראו "ישראל: למה 0 ומה הצעד הבא" למטה.
 
 | מדינה | קוד | מצלמות |
 |---|---|---:|
-| ארצות הברית | US | 40,062 |
+| ארצות הברית | US | 39,966 |
 | ספרד | ES | 1,930 |
 | דרום אפריקה | ZA | 1,004 |
 | הונג קונג | HK | 921 |
@@ -61,11 +61,17 @@
 | איטליה | IT | 1 |
 | רוסיה | RU | 1 |
 | סעודיה | SA | 1 |
-| **סך הכול, 23 מדינות** | | **46,856** |
+| **סך הכול, 23 מדינות** | | **46,760** |
 
 ### אימות מדגם
 
 לפני הוראת העצירה על בדיקות, נבדק מדגם אחד של 24 כתובות מדיה (6 מכל מקור קטלוג): 20 החזירו 200, שלוש החזירו 404, אחת התנתקה. שאר כתובות המדיה לא אומתו; חלקן יהיו מתות או ישנות, והאפליקציה מציגה מצב כשל כן במקום תמונה מזויפת.
+
+**בדיקת תקינות יומית** (`tools/check_health.py`, מחליפה את הוראת העצירה): כל יום נבדקת שביעית מהמצלמות, בקשה אחת בכל רגע לכל שרת, עם הפסקה בין בקשות. רק 404, 410 או דף במקום תמונה נחשבים כישלון, ורק שלושה ברצף מסמנים מצלמה ככבויה.
+
+### ניקוי נתונים
+
+`tools/cleaning.py` מתקן קודים כמו `&#x2F;` בשמות, ומעביר 226 מצלמות בוויומינג ממרכז המדינה למקום האמיתי, לפי שורות אחרות של אותו אתר. 96 כפילויות עם קישור ישן ירדו. 305 מצלמות שהמקור מסר להן רק עיר או מדינה (למשל 205 בסאו פאולו) מסומנות "מיקום משוער". לא הומצא שום מיקום.
 
 ### נבדקו ולא נאספו
 
@@ -91,7 +97,9 @@ Caltrans, TfL JamCams, Digitraffic פינלנד (CC BY 4.0), Hong Kong TD, NZTA,
 
 ### ישראל: למה 0 ומה הצעד הבא
 
-בישראל יש מצלמות ציבוריות אמיתיות, בעיקר חופים, ירושלים והכותל, מלונות וחיות בר, אבל לא כמאגר מצלמות תנועה פתוח. מאגרי GitHub שנאספו בשלב 1 (Open Eagle Eye, OpenTrafficCamMap, Live Environment Streams ועוד) מכילים אפס שורות מישראל, אומת בנתונים הגולמיים. לא נמצא מאגר GitHub עם קואורדינטות וכתובות תמונה או זרם מישראל ברישיון ברור, ואין כתובות אוצרות ברישיון ברור שאפשר לאסוף הלילה בלי סיכון תנאים. לכן ישראל נשארת 0 כן בשלב 1.
+בישראל יש מצלמות ציבוריות אמיתיות, בעיקר חופים, ירושלים והכותל, מלונות וחיות בר, אבל לא כמאגר מצלמות תנועה פתוח. מאגרי GitHub שנאספו בשלב 1 (Open Eagle Eye, OpenTrafficCamMap, Live Environment Streams ועוד) מכילים אפס שורות מישראל, אומת בנתונים הגולמיים. לא נמצא מאגר GitHub עם קואורדינטות וכתובות תמונה או זרם מישראל ברישיון ברור, ואין כתובות אוצרות ברישיון ברור שאפשר לאסוף הלילה בלי סיכון תנאים. לכן ישראל נשארת 0 במאגר הסטטי.
+
+**עדכון:** סעיף 1 למטה בוצע. האתר והאפליקציה טוענים כ־23 מצלמות מישראל מ־Windy דרך `proxy/windy-worker.js`.
 
 הצעד הבא, לפי הסדר:
 
@@ -113,19 +121,19 @@ Cameras come **only from open-source GitHub repositories and datasets with a cle
 
 ### What was ingested
 
-**46,856 cameras after dedupe, from 23 countries.** Raw rows fetched from GitHub: 79,521. Shipped data keeps only rows with an https image or stream (http media is mixed-content blocked on GitHub Pages, and location-only rows cannot show a picture), then dedupes by media URL or coordinates and name.
+**46,760 cameras after dedupe, from 23 countries.** Raw rows fetched from GitHub: 79,521. Shipped data keeps only rows with an https image or stream (http media is mixed-content blocked on GitHub Pages, and location-only rows cannot show a picture), then dedupes by media URL or coordinates and name.
 
-A data audit dropped http-only rows and one source with weak license provenance (OSIRIS APRR, removed entirely). The numbers here are the honest post-audit numbers, from `data/cameras/index.json`: **37,902** shipped cameras have a still image, **9,296** have a stream (some have both).
+A data audit dropped http-only rows and one source with weak license provenance (OSIRIS APRR, removed entirely). The numbers here are the honest post-audit numbers, from `data/cameras/index.json`: **37,806** shipped cameras have a still image, **9,296** have a stream (some have both).
 
 | Source (GitHub) | License | Raw | Shipped |
 |---|---|---:|---:|
 | Open Eagle Eye registry | MIT registry, GeoNames CC BY 4.0 derived fields; images belong to the publishing operators | 26,893 | **25,151** |
-| OpenTrafficCamMap (legacy v1) | MIT dataset; images belong to the publishing authorities | 30,237 | **12,055** |
+| OpenTrafficCamMap (legacy v1) | MIT dataset; images belong to the publishing authorities | 30,237 | **11,959** |
 | Live Environment Streams | Data CC BY 4.0 with per-camera operator attribution; streams belong to road authorities | 6,619 | **6,168** |
 | OpenTrafficCamMap (master) | MIT dataset; images belong to the publishing authorities | 6,672 | **2,159** |
 | OpenTrafficCamMap (US DOT cameras) | MIT dataset; images belong to the publishing authorities | 6,711 | **1,182** |
 | Oklahoma TrafficVision via gordios45/collector | Apache-2.0 collector; Oklahoma DOT / OU ITS TrafficVision feed | 360 | **141** |
-| **Total shipped** | | | **46,856** |
+| **Total shipped** | | | **46,760** |
 
 ### Credits
 
@@ -135,11 +143,11 @@ A data audit dropped http-only rows and one source with weak license provenance 
 
 ### Cameras by country
 
-The United States is 40,062 cameras, about 86% of the total. **Israel: 0 cameras in phase 1, honestly.** Not because Israel has no public cameras, it does, but because the open GitHub datasets ingested here genuinely contain zero Israel rows (verified in the raw data), and nothing was invented. See "Israel: why 0, and the next step" below.
+The United States is 39,966 cameras, about 86% of the total. **Israel: 0 cameras in the static dataset, honestly** (about 23 load at runtime from Windy). Not because Israel has no public cameras, it does, but because the open GitHub datasets ingested here genuinely contain zero Israel rows (verified in the raw data), and nothing was invented. See "Israel: why 0, and the next step" below.
 
 | Country | Code | Cameras |
 |---|---|---:|
-| United States | US | 40,062 |
+| United States | US | 39,966 |
 | Spain | ES | 1,930 |
 | South Africa | ZA | 1,004 |
 | Hong Kong | HK | 921 |
@@ -162,11 +170,17 @@ The United States is 40,062 cameras, about 86% of the total. **Israel: 0 cameras
 | Italy | IT | 1 |
 | Russia | RU | 1 |
 | Saudi Arabia | SA | 1 |
-| **Total, 23 countries** | | **46,856** |
+| **Total, 23 countries** | | **46,760** |
 
 ### Sample verification
 
 One batch of 24 media URLs (6 per catalog source) was checked before the no-probing stop order: 20 returned 200, 3 returned 404, 1 reset. The rest of the media URLs are unverified; some will be dead or stale, and the app shows an honest failure state instead of a fake picture.
+
+**Daily health check** (`tools/check_health.py`, replaces the stop order): a seventh of the cameras each day, one request at a time per host, with a pause between requests. Only 404, 410 or a web page in place of an image count as a failure, and only three in a row mark a camera as down.
+
+### Data cleaning
+
+`tools/cleaning.py` fixes codes such as `&#x2F;` in names, and moves 226 Wyoming cameras from the centre of the state to their real place, taken from other rows of the same site. 96 duplicates with an outdated link were dropped. 305 cameras whose source gave only a city or state (205 of them in Sao Paulo) are marked as an approximate location. No location was made up.
 
 ### Investigated, not ingested
 
@@ -185,7 +199,9 @@ Caltrans, TfL JamCams, Digitraffic Finland (CC BY 4.0), Hong Kong TD, NZTA, Sing
 
 ### Israel: why 0, and the next step
 
-Israel has real public cameras, mostly beaches, Jerusalem and the Kotel, hotels and wildlife, but not as an open traffic-camera dataset. The GitHub datasets ingested in phase 1 (Open Eagle Eye, OpenTrafficCamMap, Live Environment Streams and the rest) contain zero Israel rows, verified in the raw data. No GitHub dataset was found with Israeli coordinates plus image or stream URLs under a clear license, and there are no clearly-licensed hand-curated URLs we can ingest tonight without terms risk. So Israel stays an honest 0 in phase 1.
+Israel has real public cameras, mostly beaches, Jerusalem and the Kotel, hotels and wildlife, but not as an open traffic-camera dataset. The GitHub datasets ingested in phase 1 (Open Eagle Eye, OpenTrafficCamMap, Live Environment Streams and the rest) contain zero Israel rows, verified in the raw data. No GitHub dataset was found with Israeli coordinates plus image or stream URLs under a clear license, and there are no clearly-licensed hand-curated URLs we can ingest tonight without terms risk. So Israel stays an honest 0 in the static dataset.
+
+**Update:** step 1 below is done. The site and the app load about 23 Israeli cameras from Windy through `proxy/windy-worker.js`.
 
 The next step, in order:
 

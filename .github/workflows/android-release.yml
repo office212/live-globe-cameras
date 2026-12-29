@@ -107,10 +107,10 @@ jobs:
           body: |
             ## 🌍 גלובוס חי · מצלמות ${{ github.ref_name }}
 
-            46,856 מצלמות ציבוריות בשידור חי מ־23 מדינות, על גלובוס אחד. רק מצלמות, בעברית, בלי חשבון.
+            46,760 מצלמות ציבוריות בשידור חי מ־23 מדינות, על גלובוס אחד. רק מצלמות, בעברית, בלי חשבון.
             הורידו את קובץ ה־APK והתקינו. האפליקציה חתומה במפתח הקבוע של הפרויקט.
 
             ## 🌍 Live Globe Cameras ${{ github.ref_name }}
 
-            46,856 public live cameras from 23 countries on one globe. Cameras only, Hebrew RTL, no account.
+            46,760 public live cameras from 23 countries on one globe. Cameras only, Hebrew RTL, no account.
             Download the APK and install. Signed with the project's permanent key.

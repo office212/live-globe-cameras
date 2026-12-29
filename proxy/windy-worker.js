@@ -9,6 +9,7 @@
  * Deploy (one time, free Cloudflare account):
  *   npx wrangler deploy proxy/windy-worker.js --name live-globe-cameras-windy
  *   npx wrangler secret put WINDY_API_KEY
+ * Redeploy with the first command after changing this file; the secret stays.
  * Then set WINDY_PROXY_URL in js/app.js to the worker URL.
  *
  * Credit required by Windy terms, shown in the app card and About:
@@ -16,15 +17,13 @@
  * its Windy detail page.
  */
 const ATTRIBUTION = 'Webcams provided by windy.com, add a webcam';
-const ALLOWED_COUNTRIES = new Set(['IL']);
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const countries = (url.searchParams.get('countries') || 'IL').toUpperCase();
-    if (![...countries.split(',')].every(c => ALLOWED_COUNTRIES.has(c))) {
-      return json({ error: 'country not allowed' }, 400);
-    }
+    // One country per request, so at most ~250 distinct upstream calls per cache window.
+    if (!/^[A-Z]{2}$/.test(countries)) return json({ error: 'one ISO country code expected' }, 400);
     if (!env.WINDY_API_KEY) return json({ error: 'key not configured' }, 500);
 
     const api = 'https://api.windy.com/webcams/api/v3/webcams?' + new URLSearchParams({
@@ -33,7 +32,7 @@ export default {
     });
     const res = await fetch(api, {
       headers: { 'x-windy-api-key': env.WINDY_API_KEY, Accept: 'application/json' },
-      cf: { cacheTtl: 300, cacheEverything: true }
+      cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 300, '400-599': 0 } }
     });
     if (!res.ok) return json({ error: 'windy upstream ' + res.status }, 502);
     const data = await res.json();
