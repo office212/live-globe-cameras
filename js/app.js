@@ -9,6 +9,8 @@ const fmt = n => Number(n || 0).toLocaleString('he-IL');
    the API key (free-tier image URLs expire in ~10 minutes and must not
    be redistributed in static data). Empty = proxy not deployed yet. */
 const WINDY_PROXY_URL = 'https://live-globe-cameras-windy.ccdesign-nys.workers.dev';
+// the only countries the proxy answers for, see proxy/windy-worker.js
+const WINDY_COUNTRIES = ['IL', 'GR', 'IN', 'TR', 'MX', 'AR', 'NL', 'KR'];
 
 const state = {
   countries: [], byCode: new Map(), country: 'IL',
@@ -135,7 +137,7 @@ async function loadCameras() {
 /* One request per country, when it is first needed. An older proxy serves only
    Israel and answers 400 for the rest; then we stop asking. */
 function loadWindy(code) {
-  if (!WINDY_PROXY_URL || !state.cameras.length) return Promise.resolve();
+  if (!WINDY_PROXY_URL || !WINDY_COUNTRIES.includes(code) || !state.cameras.length) return Promise.resolve();
   if (state.windy.has(code)) return state.windy.get(code);
   if (state.windyLimited && code !== 'IL') return Promise.resolve();
   const job = fetchWindy(code).catch(e => { console.warn('windy proxy failed', e); state.windy.delete(code); });
@@ -458,7 +460,7 @@ async function openFromHash() {
   const key = p.get('cam');
   if (!key) return;
   const windy = p.get('windy');
-  if (windy && /^[A-Z]{2}$/.test(windy)) await loadWindy(windy);
+  if (windy) await loadWindy(windy);
   if (new URLSearchParams(location.hash.slice(1)).get('cam') !== key) return; // moved on meanwhile
   const cam = byKey(key);
   // the globe stays underneath, so Back closes the camera and not the site

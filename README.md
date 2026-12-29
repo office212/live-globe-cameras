@@ -139,7 +139,7 @@ GitHub datasets ──► tools/fetch_*.py ──► data/raw/ (local only)
 ```
 
 - האתר סטטי, בלי חשבון. הנתונים נטענים ב־8 חתיכות.
-- רכיב השרת היחיד הוא פרוקסי קטן ל־Windy (`proxy/windy-worker.js`, Cloudflare Worker) שמחזיק את המפתח. בלעדיו הכול עובד, חוץ ממצלמות Windy.
+- רכיב השרת היחיד הוא פרוקסי קטן ל־Windy (`proxy/windy-worker.js`, Cloudflare Worker) שמחזיק את המפתח. הוא עונה רק לאתר ולאפליקציה, ל־8 מדינות, עם הגבלת קצב ומטמון של 10 דקות. בלעדיו הכול עובד, חוץ ממצלמות Windy. למה הוא נחוץ ומה הסיכון שנשאר: [sources.md](sources.md).
 - `.github/workflows/camera-health.yml` בודק כל יום שביעית מהמצלמות. מצלמה שנכשלה שלוש פעמים ברצף יורדת לסוף הרשימות (`data/health.json`), ולא נמחקת.
 - האפליקציה קוראת את אותם קבצי נתונים מהאתר, אז עדכון אחד מגיע לשניהם.
 
@@ -159,6 +159,7 @@ python3 tools/fetch_catalogs.py   # OpenTrafficCamMap, Open Eagle Eye, Live-Envi
 python3 tools/fetch_official.py   # GitHub registries: traffic-camera-sources, collector
 python3 tools/build_data.py       # dedupe, clean + chunk into data/cameras/
 python3 -m unittest discover -s tests   # offline checks
+node --test tests/windy-worker.test.mjs # Windy proxy, offline
 ```
 
 ### 🛡️ פרטיות ובטיחות
@@ -171,7 +172,7 @@ python3 -m unittest discover -s tests   # offline checks
 ### 🗺️ מפת דרכים
 
 - **שלב 2, מקורות רשמיים** (אחרי שחנוך רואה את שלב 1): Caltrans, TfL JamCams, Digitraffic פינלנד, הונג קונג, ניו זילנד, סינגפור, נורווגיה, Ontario/Alberta 511 ועוד. הרשימה המלאה ב־[sources.md](sources.md).
-- **Windy Webcams לכל המדינות:** האתר והאפליקציה כבר מבקשים מצלמות לפי מדינה, אבל הפרוקסי הפעיל מחזיר רק את ישראל. נדרשת פריסה מחדש: `npx wrangler deploy proxy/windy-worker.js --name live-globe-cameras-windy`.
+- **הפרוקסי המוקשח של Windy** מוכן בקוד ועוד לא נפרס, לכן כרגע פועלת הגרסה הישנה, לישראל בלבד. פריסה, רק באישור חנוך: `npx wrangler deploy --config proxy/wrangler.toml`.
 
 ### 📄 רישיון
 
@@ -278,7 +279,7 @@ GitHub datasets ──► tools/fetch_*.py ──► data/raw/ (local only)
 ```
 
 - The site is static, with no account. Data loads in 8 chunks.
-- The only server part is a small Windy proxy (`proxy/windy-worker.js`, a Cloudflare Worker) that holds the key. Without it everything works except the Windy cameras.
+- The only server part is a small Windy proxy (`proxy/windy-worker.js`, a Cloudflare Worker) that holds the key. It answers only our site and app, for 8 countries, with a rate limit and a 10 minute cache. Without it everything works except the Windy cameras. Why it is needed and what risk remains: [sources.md](sources.md).
 - `.github/workflows/camera-health.yml` checks a seventh of the cameras every day. A camera that fails three times in a row moves to the end of the lists (`data/health.json`); it is not deleted.
 - The Android app reads the same data files from the site, so one update reaches both.
 
@@ -298,6 +299,7 @@ python3 tools/fetch_catalogs.py   # OpenTrafficCamMap, Open Eagle Eye, Live-Envi
 python3 tools/fetch_official.py   # GitHub registries: traffic-camera-sources, collector
 python3 tools/build_data.py       # dedupe, clean + chunk into data/cameras/
 python3 -m unittest discover -s tests   # offline checks
+node --test tests/windy-worker.test.mjs # Windy proxy, offline
 ```
 
 ### 🛡️ Privacy and safety
@@ -310,7 +312,7 @@ python3 -m unittest discover -s tests   # offline checks
 ### 🗺️ Roadmap
 
 - **Phase 2, official sources** (after Hanoch sees phase 1): Caltrans, TfL JamCams, Digitraffic Finland, Hong Kong, NZTA, Singapore LTA, Norway Vegvesen, Ontario/Alberta 511 and more. Full list in [sources.md](sources.md).
-- **Windy Webcams for every country:** the site and the app already ask per country, but the running proxy answers for Israel only. It needs a redeploy: `npx wrangler deploy proxy/windy-worker.js --name live-globe-cameras-windy`.
+- **The hardened Windy proxy** is ready in the code but not deployed yet, so the old version is still running, for Israel only. To deploy, only with Hanoch's approval: `npx wrangler deploy --config proxy/wrangler.toml`.
 
 ### 📄 License
 

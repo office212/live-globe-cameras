@@ -95,6 +95,36 @@ Caltrans, TfL JamCams, Digitraffic פינלנד (CC BY 4.0), Hong Kong TD, NZTA,
 
 פרטים: `research/catalogs.md`, `research/official-feeds.md`.
 
+### חיפוש חלופה ל־Windy בישראל (2026-12-29)
+
+**לא נמצא מאגר פתוח, ברישיון ברור, עם מצלמות חיות מישראל.** הספירות נעשו בקובצי הנתונים הציבוריים, לבדיקה בלבד. שום קטלוג לא הועתק לפרויקט ושום קוד לא הורץ.
+
+| מקור | רישיון (קוד; נתונים) | מצלמות | מדינות | ישראל | כתובת https ישירה | מסקנה |
+|---|---|---:|---|---|---|---|
+| [Open Webcam Atlas](https://github.com/jaydenbarnescs-tech/open-webcam-atlas) | MIT / ODbL | 110,309 | 127 | 20, כולן מ־Windy | קישורים ל־Windy בלבד | אגרגטור, לא בשימוש |
+| [Open World Cams](https://github.com/Shadojus/open-world-cams) | MIT; לכל מפעיל תנאים משלו | 8,127 | 63 | 0* | כן | אין ישראל |
+| [WebcamMap](https://github.com/wvanderp/WebcamMap) (OSM) | ODbL | 10,470 | 73 | 1 (קיסריה) | דף, לא תמונה | תנאי האתר אוסרים שימוש |
+| [world-live-cameras-database](https://github.com/AntiAtlasDev/world-live-cameras-database) | לא צוין | 18,836 | 21 | 0 | כן | אין רישיון |
+| [Worldwide-Cams](https://github.com/US0RIS/Worldwide-Cams) | לא צוין | ? | ? | לא צוין | Windy ו־YouTube | אין רישיון, דורש מפתח |
+| [Globescope](https://github.com/thevibegarage/globescope) | MIT; לכל מפעיל תנאים משלו | ~74,000 | 125 | לא צוין | דרך פרוקסי | רובו Windy, דורש מפתח |
+| OpenStreetMap, contact:webcam | ODbL | 10,383 |  | 1, אותה מצלמה | דף, לא תמונה | כמו למעלה |
+| Wikidata P4238 | CC0 | 788 |  | 0 | לרוב דפים | אין ישראל |
+| [PhenoCam](https://phenocam.nau.edu) | CC BY 4.0 | 760 |  | 2, לא התעדכנו מאז סתיו 2025 | כן | לא חי בישראל; מועמד לגיוון |
+| data.gov.il | משתנה | 0 | IL | מיקומים בלבד | אין תמונות | אין מצלמות חיות |
+| [Haifa](https://www.odata.org.il/dataset/haifa_dgpsync_traffic_cameras) | ODbL | 153 | IL | מיקומים בלבד | אין תמונות | אין מצלמות חיות |
+| Tel Aviv GIS (452, 949) | לא צוין | ? | IL | מיקומים בלבד | אין תמונות | אין מצלמות חיות |
+| wind.co.il, beachcam.co.il, thekotel.org, parks.org.il | לא צוין |  | IL | יש | דפי מפעיל | אין רישיון פתוח; חלקם אוסרים |
+| [Vegagerðin](https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions) | CC BY 4.0 | 493 | IS | 0 | כן | מועמד לגיוון |
+| [GeoNet](https://www.geonet.org.nz/policy) | CC BY 3.0 NZ | 12 | NZ | 0 | כן | מועמד לגיוון |
+| DriveBC | לא אומת | 1,072 | CA | 0 | כן | לוודא רישיון קודם |
+| NOAA buoy cameras | לא אומת | 77 | US | 0 | הכתובת מתחלפת בכל תמונה | לא מתאים לקובץ סטטי |
+
+\* לפי רשימת המקורות של המאגר: 1,461 רשומות OSM, ושאר המקורות רשמיים ומחוץ לישראל. ב־OSM יש בישראל רק המצלמה בקיסריה, קישור לדף. המספרים של Globescope הם לפי ה־README שלו. "?" פירושו שלא נמצא מספר.
+
+לכן Windy נשאר, דרך פרוקסי מוקשח (`proxy/windy-worker.js`): רק האתר והאפליקציה, 30 בקשות לדקה לכתובת IP, 8 מדינות (IL, GR, IN, TR, MX, AR, NL, KR) ומטמון עולמי של 10 דקות. כל עומס שהוא מגיע ל־Windy לכל היותר כ־48 בקשות בשעה (96 בזמן תקלה). [תנאי Windy](https://account.windy.com/agreements/windy-webcams-api-terms-of-use) אוסרים לפרסם את המפתח או לתת לאחרים גישה ל־API.
+
+**הסיכון שנשאר:** סקריפט יכול לזייף את הכותרות של האתר או של האפליקציה ולקבל את אותה רשימה. הוא לא יכול להגדיל את הצריכה מעבר לתקרה או להגיע למפתח. הצפה מכתובות רבות יכולה למצות את המכסה היומית של Cloudflare, ואז מצלמות Windy נעלמות זמנית ושאר האתר עובד.
+
 ### ישראל: למה 0 ומה הצעד הבא
 
 בישראל יש מצלמות ציבוריות אמיתיות, בעיקר חופים, ירושלים והכותל, מלונות וחיות בר, אבל לא כמאגר מצלמות תנועה פתוח. מאגרי GitHub שנאספו בשלב 1 (Open Eagle Eye, OpenTrafficCamMap, Live Environment Streams ועוד) מכילים אפס שורות מישראל, אומת בנתונים הגולמיים. לא נמצא מאגר GitHub עם קואורדינטות וכתובות תמונה או זרם מישראל ברישיון ברור, ואין כתובות אוצרות ברישיון ברור שאפשר לאסוף הלילה בלי סיכון תנאים. לכן ישראל נשארת 0 במאגר הסטטי.
@@ -196,6 +226,36 @@ One batch of 24 media URLs (6 per catalog source) was checked before the no-prob
 ### Phase 2 candidates (official feeds, NOT ingested)
 
 Caltrans, TfL JamCams, Digitraffic Finland (CC BY 4.0), Hong Kong TD, NZTA, Singapore LTA/data.gov.sg, Norway Vegvesen, Ontario/Alberta 511, Travel Midwest, ASFINAG, NYC DOT, SC511 Iteris GeoJSON, Taiwan THB, Netherlands Rijkswaterstaat, DriveBC, and the US DOT/511 registry in traffic-camera-sources. **Israel:** see the next section. Netivei Israel and Ayalon Highways traffic cameras are operator-only, with no public viewing page or open feed found.
+
+### Looking for an alternative to Windy in Israel (2026-12-29)
+
+**No open dataset with a clear license and live cameras in Israel was found.** Counts were made in the public data files, for review only. No catalogue was copied into this project and no code was run.
+
+| Source | License (code; data) | Cameras | Countries | Israel | Direct https URL | Conclusion |
+|---|---|---:|---|---|---|---|
+| [Open Webcam Atlas](https://github.com/jaydenbarnescs-tech/open-webcam-atlas) | MIT / ODbL | 110,309 | 127 | 20, all from Windy | links to Windy only | aggregator, not used |
+| [Open World Cams](https://github.com/Shadojus/open-world-cams) | MIT; each operator's own terms | 8,127 | 63 | 0* | yes | no Israel |
+| [WebcamMap](https://github.com/wvanderp/WebcamMap) (OSM) | ODbL | 10,470 | 73 | 1 (Caesarea) | a page, not an image | site terms forbid reuse |
+| [world-live-cameras-database](https://github.com/AntiAtlasDev/world-live-cameras-database) | none stated | 18,836 | 21 | 0 | yes | no license |
+| [Worldwide-Cams](https://github.com/US0RIS/Worldwide-Cams) | none stated | ? | ? | not stated | Windy and YouTube | no license, needs a key |
+| [Globescope](https://github.com/thevibegarage/globescope) | MIT; each operator's own terms | ~74,000 | 125 | not stated | through a proxy | mostly Windy, needs a key |
+| OpenStreetMap, contact:webcam | ODbL | 10,383 |  | 1, the same camera | a page, not an image | as above |
+| Wikidata P4238 | CC0 | 788 |  | 0 | mostly pages | no Israel |
+| [PhenoCam](https://phenocam.nau.edu) | CC BY 4.0 | 760 |  | 2, not updated since autumn 2025 | yes | not live in Israel; candidate for variety |
+| data.gov.il | varies | 0 | IL | locations only | no images | no live cameras |
+| [Haifa](https://www.odata.org.il/dataset/haifa_dgpsync_traffic_cameras) | ODbL | 153 | IL | locations only | no images | no live cameras |
+| Tel Aviv GIS (452, 949) | none stated | ? | IL | locations only | no images | no live cameras |
+| wind.co.il, beachcam.co.il, thekotel.org, parks.org.il | none stated |  | IL | yes | operator pages | no open license; some forbid reuse |
+| [Vegagerðin](https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions) | CC BY 4.0 | 493 | IS | 0 | yes | candidate for variety |
+| [GeoNet](https://www.geonet.org.nz/policy) | CC BY 3.0 NZ | 12 | NZ | 0 | yes | candidate for variety |
+| DriveBC | not confirmed | 1,072 | CA | 0 | yes | license to be confirmed first |
+| NOAA buoy cameras | not confirmed | 77 | US | 0 | URL changes with every image | does not fit a static file |
+
+\* By the dataset's own source list: 1,461 OSM records, and official sources outside Israel for the rest. OSM has only the Caesarea camera in Israel, a link to a page. Globescope's numbers are from its README. "?" means no number was found.
+
+So Windy stays, through a hardened proxy (`proxy/windy-worker.js`): our site and app only, 30 requests a minute per IP address, 8 countries (IL, GR, IN, TR, MX, AR, NL, KR) and one worldwide 10 minute cache. Whatever the load, Windy gets at most about 48 requests an hour (96 while it is failing). [Windy's terms](https://account.windy.com/agreements/windy-webcams-api-terms-of-use) forbid publishing the key or giving others access to the API.
+
+**What remains at risk:** a script can forge the site's or the app's headers and get the same list. It cannot raise the usage above that ceiling or reach the key. A flood from many addresses can use up Cloudflare's daily allowance; then the Windy cameras disappear for a while and the rest of the site keeps working.
 
 ### Israel: why 0, and the next step
 

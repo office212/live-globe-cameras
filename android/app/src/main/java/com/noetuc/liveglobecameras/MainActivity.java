@@ -55,6 +55,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -89,6 +90,10 @@ public class MainActivity extends Activity {
     static final String DATA_BASE = SITE_BASE + "data/cameras/";
     // Holds the Windy key; image links are fetched fresh, never shipped in the APK.
     static final String WINDY_PROXY = "https://live-globe-cameras-windy.ccdesign-nys.workers.dev";
+    // The only countries the proxy answers for, see proxy/windy-worker.js.
+    static final List<String> WINDY_COUNTRIES = Arrays.asList("IL", "GR", "IN", "TR", "MX", "AR", "NL", "KR");
+    // Tells the proxy this is the app. It is public, not a secret.
+    static final String APP_ID = "com.noetuc.liveglobecameras";
     static final int SURPRISE_TRIES = 6;
     static final int STREAM_TIMEOUT_MS = 15000;
     // live-globe tokens, identical to the web version
@@ -554,10 +559,10 @@ public class MainActivity extends Activity {
 
     /** Windy cameras of one country, asked once, like loadWindy() on the site. */
     void loadWindy(String code) {
-        if (cameras.isEmpty() || !windyAsked.add(code)) return;
+        if (!WINDY_COUNTRIES.contains(code) || cameras.isEmpty() || !windyAsked.add(code)) return;
         io.execute(() -> {
             try {
-                JSONArray arr = new JSONObject(fetchText(WINDY_PROXY + "?countries=" + code))
+                JSONArray arr = new JSONObject(fetchText(WINDY_PROXY + "/?countries=" + code, APP_ID))
                         .getJSONArray("cameras");
                 List<Camera> found = new ArrayList<>();
                 for (int i = 0; i < arr.length(); i++) {
@@ -655,8 +660,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    static String fetchText(String url) throws Exception {
+    static String fetchText(String url) throws Exception { return fetchText(url, null); }
+
+    static String fetchText(String url, String appId) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        if (appId != null) conn.setRequestProperty("X-LGC-App", appId);
         conn.setConnectTimeout(15000); conn.setReadTimeout(30000);
         try (BufferedReader r = new BufferedReader(
                 new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -686,7 +694,7 @@ public class MainActivity extends Activity {
         streamFirst(here);
         if (here.size() > 200) here = new ArrayList<>(here.subList(0, 200));
         setShown(here, countryTitle(code));
-        boolean firstAsk = !windyAsked.contains(code);
+        boolean firstAsk = WINDY_COUNTRIES.contains(code) && !windyAsked.contains(code);
         loadWindy(code);
         if (here.isEmpty() && !cameras.isEmpty() && !firstAsk && !"IL".equals(code))
             Toast.makeText(this, "אין מצלמות מ" + countryHe(code) + " במאגר עדיין", Toast.LENGTH_SHORT).show();

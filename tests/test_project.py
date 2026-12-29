@@ -42,6 +42,31 @@ class Site(unittest.TestCase):
             self.assertNotRegex(t[0] + t[4], r'&#?\w+;')
 
 
+class Windy(unittest.TestCase):
+    WORKER = (ROOT / 'proxy' / 'windy-worker.js').read_text(encoding='utf-8')
+    APP = (ROOT / 'android/app/src/main/java/com/noetuc/liveglobecameras/MainActivity.java').read_text(encoding='utf-8')
+
+    def test_same_country_list_everywhere(self):
+        def codes(text, start):
+            return re.findall(r'[A-Z]{2}(?=["\'])', text[text.index(start):].split(';')[0])
+        worker = codes(self.WORKER, 'const COUNTRIES')
+        self.assertIn('IL', worker)
+        self.assertEqual(codes((ROOT / 'js/app.js').read_text(encoding='utf-8'), 'const WINDY_COUNTRIES'), worker)
+        self.assertEqual(codes(self.APP, 'List<String> WINDY_COUNTRIES'), worker)
+
+    def test_app_identifies_itself(self):
+        app_id = re.search(r"APP_ID = '([^']+)'", self.WORKER).group(1)
+        self.assertIn(f'APP_ID = "{app_id}"', self.APP)
+        self.assertIn('"X-LGC-App"', self.APP)
+
+    def test_only_the_worker_talks_to_windy_with_the_key(self):
+        for f in ('js/app.js', 'index.html', 'sw.js'):
+            self.assertNotIn('api-key', (ROOT / f).read_text(encoding='utf-8'))
+        self.assertNotIn('api-key', self.APP)
+        config = (ROOT / 'proxy/wrangler.toml').read_text(encoding='utf-8')
+        self.assertNotRegex(config, r'WINDY_API_KEY\s*=')
+
+
 class Health(unittest.TestCase):
     def test_key_matches_site(self):
         src = (ROOT / 'js' / 'app.js').read_text(encoding='utf-8')
