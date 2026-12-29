@@ -51,6 +51,17 @@
 
 > 🇮🇱 **ישראל: 0 מצלמות בשלב 1, בכנות.** לא כי אין מצלמות ציבוריות בישראל, יש ויש, אלא כי מאגרי GitHub הפתוחים שנאספו כאן באמת לא מכילים אף שורה מישראל, ולא הומצא שום דבר. הצעד הבא לישראל: מפתח Windy חינמי של חנוך (כ־24 מצלמות ישראליות, בלי הרשמה בלי המילה שלו), ורשימה אוצרת ביד של beachcam, מצלמות הכותל (הטמעת YouTube רשמית) ומצלמות חיות הבר של רשות הטבע והגנים, עם ייחוס וקישור למפעיל. פרטים ב־[sources.md](sources.md).
 
+### 🎥 וידאו חי או תמונה מתרעננת? בכנות
+
+לא כל מצלמה משדרת וידאו, והאפליקציה לא מעמידה פנים שכן:
+
+| סוג | כמה | מה רואים |
+|---|---:|---|
+| 🎥 **זרם וידאו** | **9,296** | וידאו חי שמתנגן ישירות מהמפעיל (HLS או קובץ וידאו של הרשות). תג **LIVE** אדום מופיע רק כשהווידאו באמת מתנגן. |
+| 🖼️ **תמונה מתרעננת** | **37,902** | תמונה חיה מהמפעיל שמתרעננת אוטומטית כל כמה שניות, עם שעת העדכון האחרון על הכרטיס. זו לא הקלטה ולא תמונה קבועה, זו המצלמה עצמה, בתמונות. |
+
+חלק מהמצלמות כוללות גם וגם. אם זרם וידאו לא עולה, הכרטיס עובר אוטומטית לתמונה המתרעננת במקום להישאר שחור. ברשימות וב"הפתיעו אותי" מצלמות הווידאו באות קודם.
+
 ### ✨ מה יש בפנים
 
 - 🌍 **גלובוס לילה** באותה שפת עיצוב של live-globe: רקע כהה `#070A12`, כתום ענבר, כותרות קרנטינה, עברית RTL מלאה, סיבוב חלק, זום ושכבות.
@@ -66,9 +77,14 @@
 ### 📸 צילומי מסך
 
 <p align="center">
-  <img src="screenshots/qa-mobile-home.png" alt="מסך הבית בנייד" width="240">
+  <img src="screenshots/qa-mobile-home.png" alt="מסך הבית בנייד: גלובוס לילה עם אשכולות מצלמות" width="240">
   <img src="screenshots/qa-mobile-camera.png" alt="כרטיס מצלמה בנייד" width="240">
   <img src="screenshots/qa-mobile-search.png" alt="חיפוש בנייד" width="240">
+</p>
+<p align="center">
+  <img src="screenshots/qa-mobile-countries.png" alt="בחירת מדינה בנייד" width="240">
+  <img src="screenshots/qa-mobile-library.png" alt="מועדפים ואחרונים בנייד" width="240">
+  <img src="screenshots/qa-mobile-about.png" alt="אודות ומקורות בנייד" width="240">
 </p>
 <p align="center">
   <img src="screenshots/new-desktop.png" alt="הגלובוס במחשב" width="720">
@@ -77,6 +93,11 @@
 ### 📱 אפליקציית אנדרואיד
 
 אפליקציה מקורית (לא WebView עטוף), אותו מנוע ואותו עיצוב כמו האתר, אותם נתוני מצלמות בדיוק. ה־APK חתום במפתח קבוע ומתפרסם כ־GitHub Release.
+
+- 🌍 גלובוס לילה מקורי ב־Canvas: כדור מוצלל עם הילת אטמוספרה, כוכבים, יבשות, אשכולות זכוכית קטנים עם מספרים, סמן אדום פועם, סיבוב עם אינרציה וזום בצביטה.
+- 🎥 מצלמות זרם מתנגנות בווידאו חי בנגן המקורי, עם תג LIVE רק כשהווידאו באמת רץ. זרם שנכשל עובר לתמונה מתרעננת עם שעת עדכון, לא למסך שחור.
+- 🧭 אותה שפת עיצוב: רקע כחול לילה, כפתור "הפתיעו אותי" בענבר, כרטיסי זכוכית, ניווט תחתון ועברית RTL מלאה.
+- 🔎 חיפוש, מדינות, מועדפים ואחרונים, כולם בפנים. מצלמות וידאו קודם ברשימות וב"הפתיעו אותי".
 
 - ⬇️ [הורדה ישירה של ה־APK](https://github.com/office212/live-globe-cameras/releases/latest/download/live-globe-cameras-v0.1.0.apk)
 - 📦 [דף הגרסה האחרונה](https://github.com/office212/live-globe-cameras/releases/latest)
@@ -177,6 +198,17 @@ Some cameras have both a still and a stream, so those two counts overlap. Only c
 
 > 🇮🇱 **Israel: 0 cameras in phase 1, honestly.** Not because Israel has no public cameras, it does, but because the open GitHub datasets ingested here genuinely contain zero Israel rows, and nothing was invented. The next step for Israel: Hanoch's free Windy API key (about 24 Israeli cameras, no signup without his word), plus a hand-curated list of beachcam, the Kotel cameras (official YouTube embeds) and Israel Nature and Parks Authority wildlife cams, with operator attribution and links. Details in [sources.md](sources.md).
 
+### 🎥 Live video or a refreshing still? Honestly
+
+Not every camera streams video, and the app never pretends otherwise:
+
+| Type | Count | What you see |
+|---|---:|---|
+| 🎥 **Video stream** | **9,296** | Live video playing straight from the operator (HLS or an authority video file). The red **LIVE** badge appears only when video is actually playing. |
+| 🖼️ **Refreshing still** | **37,902** | A live image from the operator, auto-refreshed every few seconds, with the last update time on the card. Not a recording and not a stock photo: the camera itself, in stills. |
+
+Some cameras have both. If a stream fails to start, the card falls back to the refreshing still instead of staying black. Lists and Surprise Me put video cameras first.
+
 ### ✨ Features
 
 - 🌍 **Night globe** in the live-globe design language: dark `#070A12` background, amber orange, Karantina headings, full Hebrew RTL, smooth spin, zoom and layers.
@@ -192,6 +224,11 @@ Some cameras have both a still and a stream, so those two counts overlap. Only c
 ### 📱 Android app
 
 A native app (not a wrapped WebView), same engine and design as the site, the exact same camera data. The APK is signed with a permanent key and published as a GitHub Release.
+
+- 🌍 A native Canvas night globe: shaded sphere with atmosphere glow, stars, continents, small glass cluster bubbles with counts, a pulsing red marker, inertia spin and pinch zoom.
+- 🎥 Stream cameras play live video in the native player, with the LIVE badge only while video is actually running. A failed stream falls back to a refreshing still with an update time, never a black box.
+- 🧭 The same design language: navy night background, amber Surprise Me button, glassy cards, bottom navigation and full Hebrew RTL.
+- 🔎 Search, countries, favorites and recents all included. Video cameras come first in lists and in Surprise Me.
 
 - ⬇️ [Direct APK download](https://github.com/office212/live-globe-cameras/releases/latest/download/live-globe-cameras-v0.1.0.apk)
 - 📦 [Latest release page](https://github.com/office212/live-globe-cameras/releases/latest)

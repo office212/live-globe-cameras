@@ -123,7 +123,7 @@ function camCard(cam) {
     ? `<img src="${esc(cam.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=fallback>📷</span>'">`
     : '<span class="fallback">📷</span>';
   return `<div class="card cam" data-cam="${esc(item.id)}" role="button" tabindex="0">
-    <div class="thumb">${thumb}<span class="live-badge cam-badge">${esc(TYPE_HE[cam.type] || 'מצלמה')}</span>${favBtn(item)}</div>
+    <div class="thumb">${thumb}<span class="live-badge cam-badge ${cam.streamUrl ? 'playing' : 'still'}">${cam.streamUrl ? '● וידאו חי' : 'תמונה מתרעננת'}</span>${favBtn(item)}</div>
     <h3>${esc(cam.name)}</h3><p>${esc(item.sub)}</p></div>`;
 }
 function rowHtml(id, title, sub, inner, moreLabel) {
@@ -142,15 +142,15 @@ function renderRows(scrollTop = true) {
   const code = state.country, name = countryName(code);
   const rows = [];
   const camsHere = state.camByCountry.get(code) || [];
-  const shown = camsHere.filter(c => c.imageUrl || c.streamUrl).slice(0, 24);
+  const shown = CamPlayer.rank(camsHere.filter(c => c.imageUrl || c.streamUrl)).slice(0, 24);
   rows.push(rowHtml('cams', `מצלמות מ${name}`, camsHere.length ? `${fmt(camsHere.length)} מצלמות ציבוריות` : '',
     shown.length ? shown.map(camCard).join('') : emptyRow(state.cameras.length ? `אין מצלמות ציבוריות מ${name} במאגר עדיין. נסו מדינה אחרת, למשל ארצות הברית או ספרד.` : 'המצלמות נטענות…'),
     camsHere.length > 24 ? 'כל המצלמות' : ''));
-  const world = state.cameras.filter(c => (c.imageUrl || c.streamUrl) && c.country !== code);
+  const world = CamPlayer.rank(state.cameras.filter(c => (c.imageUrl || c.streamUrl) && c.country !== code));
   const sample = [];
-  const step = Math.max(1, Math.floor(world.length / 24));
+  const step = Math.max(1, Math.floor(Math.min(world.length, 2400) / 24));
   for (let i = 0; i < world.length && sample.length < 24; i += step) sample.push(world[i]);
-  if (sample.length) rows.push(rowHtml('camsworld', 'מצלמות מהעולם', 'לחיצה פותחת תמונה חיה שמתרעננת', sample.map(camCard).join(''), 'חיפוש מצלמות'));
+  if (sample.length) rows.push(rowHtml('camsworld', 'מצלמות מהעולם', 'וידאו חי קודם, אחר כך תמונות מתרעננות', sample.map(camCard).join(''), 'חיפוש מצלמות'));
   const favCams = state.favorites.filter(f => f.kind === 'camera');
   if (favCams.length) rows.push(rowHtml('favs', '⭐ המצלמות המועדפות שלי', '', favCams.slice(0, 24).map(favCard).join('')));
   $('#rows').innerHTML = rows.join('');
@@ -236,30 +236,41 @@ function renderCountryChips() {
   $$('#countryChips .pill').forEach(p => p.onclick = () => selectCountry(p.dataset.code));
 }
 
-/* ---------- camera video (HLS) ---------- */
-function attachHls(video, url, onFail) {
-  if (state.hls) { state.hls.destroy(); state.hls = null; }
-  if (!/\.m3u8(\?|$)/i.test(url)) { video.src = url; }
-  else if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; }
-  else if (window.Hls && Hls.isSupported()) {
-    state.hls = new Hls({ maxBufferLength: 20 });
-    state.hls.loadSource(url); state.hls.attachMedia(video);
-    state.hls.on(Hls.Events.ERROR, (e, data) => { if (data.fatal && onFail) onFail(); });
-  } else { video.src = url; }
-  video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });
-}
-
 /* ---------- camera sheet ---------- */
+function startStill(cam) {
+  const stage = $('#camStage');
+  if (!stage) return;
+  stage.innerHTML = `<img id="camImg" src="${esc(cam.imageUrl)}" alt="${esc(cam.name)}" referrerpolicy="no-referrer">
+    <span class="live-badge cam-badge still" style="position:absolute;top:10px;inset-inline-start:10px">תמונה מתרעננת</span>`;
+  const img = $('#camImg');
+  const upd = () => { const u = $('#camUpdated'); if (u) u.textContent = 'עודכן ' + new Date().toLocaleTimeString('he-IL') + ` · מתרענן כל ${cam.refreshSec || 60} שניות`; };
+  img.onload = upd;
+  img.onerror = () => { const u = $('#camUpdated'); if (u) u.textContent = 'התמונה לא נטענה כרגע. ייתכן שהמצלמה כבויה זמנית.'; };
+  upd();
+  clearInterval(state.camTimer);
+  state.camTimer = setInterval(() => {
+    const sep = cam.imageUrl.includes('?') ? '&' : '?';
+    img.src = cam.imageUrl + sep + '_t=' + Date.now();
+  }, Math.max(10, cam.refreshSec || 60) * 1000);
+}
+function startOffline(cam) {
+  const stage = $('#camStage');
+  if (!stage) return;
+  stage.innerHTML = `<div class="cam-offline"><span style="font-size:40px">📷</span>
+    <p>הזרם של המצלמה הזו לא עולה כרגע אצל המפעיל.</p>
+    <button class="btn-amber" id="camNext">מצלמה חיה אחרת</button></div>`;
+  const u = $('#camUpdated'); if (u) u.textContent = 'השידור כבוי או חסום כרגע. זה קורה במצלמות ציבוריות.';
+  $('#camNext').onclick = () => surprise();
+}
 function openCamera(cam) {
   const item = camItem(cam);
   pushRecent(serializeFav(item));
   const srcLabel = (state.sources[cam.source] && state.sources[cam.source].label) || cam.source;
   const hasStream = !!(cam.streamUrl);
   openSheet(cam.name, `
-    <div class="cam-stage">
-      ${hasStream ? '<video id="camVideo" controls playsinline muted></video>'
-        : `<img id="camImg" src="${esc(cam.imageUrl)}" alt="${esc(cam.name)}" referrerpolicy="no-referrer">`}
-      <span class="live-badge cam-badge" style="position:absolute;top:10px;inset-inline-start:10px">● חי</span>
+    <div class="cam-stage" id="camStage">
+      ${hasStream ? '<video id="camVideo" controls playsinline muted autoplay></video><span class="live-badge cam-badge" id="camBadge" style="position:absolute;top:10px;inset-inline-start:10px">מתחבר לזרם…</span><span class="cam-loading" id="camLoading"></span>'
+        : `<img id="camImg" src="${esc(cam.imageUrl)}" alt="${esc(cam.name)}" referrerpolicy="no-referrer"><span class="live-badge cam-badge still" style="position:absolute;top:10px;inset-inline-start:10px">תמונה מתרעננת</span>`}
     </div>
     <p class="cam-meta">
       ${esc([cam.city, cam.region, countryName(cam.country)].filter(Boolean).join(' · '))}<br>
@@ -278,19 +289,22 @@ function openCamera(cam) {
   $('#camFav').onclick = () => { toggleFav(serializeFav(item)); $('#camFav').textContent = isFav(item.id) ? '★ במועדפים' : '☆ הוספה למועדפים'; };
   $('#camFly').onclick = () => { closeSheet(); Globe.flyTo(cam.lat, cam.lng, 3.2); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   clearInterval(state.camTimer);
+  if (window.CamPlayer) CamPlayer.destroy();
   if (hasStream) {
-    attachHls($('#camVideo'), cam.streamUrl, () => toast('זרם הווידאו לא עלה. נסו את המקור המקורי.'));
-    $('#camUpdated').textContent = 'זרם וידאו חי מהמפעיל.';
+    $('#camUpdated').textContent = 'מתחבר לזרם הווידאו מהמפעיל…';
+    CamPlayer.play($('#camVideo'), cam, {
+      onPlaying() {
+        const b = $('#camBadge'); if (b) { b.textContent = '● LIVE · וידאו חי'; b.classList.add('playing'); }
+        const l = $('#camLoading'); if (l) l.remove();
+        const u = $('#camUpdated'); if (u) u.textContent = 'זרם וידאו חי מהמפעיל, זז עכשיו.';
+      },
+      onFallback() {
+        if (cam.imageUrl) { startStill(cam); toast('הווידאו לא עלה, עברנו לתמונה מתרעננת.'); }
+        else startOffline(cam);
+      }
+    });
   } else if (cam.imageUrl) {
-    const img = $('#camImg');
-    const upd = () => { $('#camUpdated').textContent = 'עודכן ' + new Date().toLocaleTimeString('he-IL') + ` · מתרענן כל ${cam.refreshSec || 60} שניות`; };
-    img.onload = upd;
-    img.onerror = () => { $('#camUpdated').textContent = 'התמונה לא נטענה כרגע. ייתכן שהמצלמה כבויה זמנית.'; };
-    upd();
-    state.camTimer = setInterval(() => {
-      const sep = cam.imageUrl.includes('?') ? '&' : '?';
-      img.src = cam.imageUrl + sep + '_t=' + Date.now();
-    }, Math.max(10, cam.refreshSec || 60) * 1000);
+    startStill(cam);
   }
 }
 
@@ -304,7 +318,7 @@ function openSheet(title, html) {
 function closeSheet() {
   $('#sheet-backdrop').hidden = true;
   clearInterval(state.camTimer);
-  if (state.hls) { state.hls.destroy(); state.hls = null; }
+  if (window.CamPlayer) CamPlayer.destroy();
   const v = $('#camVideo');
   if (v) { v.pause(); v.removeAttribute('src'); }
 }
@@ -351,7 +365,7 @@ function openCameraBrowser(country) {
     if (ss) list = list.filter(c => c.source === ss);
     if (q) list = list.filter(c => (c.name + ' ' + c.city + ' ' + c.region).toLowerCase().includes(q));
     $('#camCount').textContent = `${fmt(list.length)} מצלמות עם תמונה חיה או וידאו` + (list.length > 60 ? ' · מוצגות 60 הראשונות, צמצמו בחיפוש' : '');
-    $('#camGrid').innerHTML = list.slice(0, 60).map(camCard).join('') || emptyRow('לא נמצאו מצלמות לפי הסינון.');
+    $('#camGrid').innerHTML = CamPlayer.rank(list).slice(0, 60).map(camCard).join('') || emptyRow('לא נמצאו מצלמות לפי הסינון.');
     bindCards();
   };
   ['camSearch', 'camCountry', 'camType', 'camSource'].forEach(id => $('#' + id).addEventListener('input', render));
@@ -370,13 +384,13 @@ function openSearch() {
       const out = $('#searchOut');
       if (q.length < 2) { out.innerHTML = ''; return; }
       const countries = state.countries.filter(c => c.nameHe.includes(q) || c.nameEn.toLowerCase().includes(ql)).slice(0, 6);
-      const cams = state.cameras.filter(c => (c.imageUrl || c.streamUrl) && (c.name + ' ' + c.city + ' ' + c.region).toLowerCase().includes(ql)).slice(0, 20);
+      const cams = CamPlayer.rank(state.cameras.filter(c => (c.imageUrl || c.streamUrl) && (c.name + ' ' + c.city + ' ' + c.region).toLowerCase().includes(ql))).slice(0, 20);
       const sec = (label, inner) => inner ? `<div class="section-label">${label}</div>${inner}` : '';
       out.innerHTML =
         sec('מדינות', countries.map(c => `<button class="list-row" data-country="${c.code}"><span style="font-size:26px">${c.flag || '🌍'}</span><span class="lr-meta"><strong>${esc(c.nameHe)}</strong><span>${esc(c.nameEn)}${(state.camByCountry.get(c.code) || []).length ? ' · 📷 ' + fmt(state.camByCountry.get(c.code).length) : ''}</span></span></button>`).join('')) +
         sec('מצלמות', cams.map(c => {
           const it = camItem(c);
-          return `<button class="list-row" data-cam="${esc(it.id)}"><img src="${esc(c.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><span class="lr-meta"><strong>${esc(c.name)}</strong><span>${esc(it.sub)}</span></span><span class="lr-tag cam">מצלמה</span></button>`;
+          return `<button class="list-row" data-cam="${esc(it.id)}"><img src="${esc(c.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><span class="lr-meta"><strong>${esc(c.name)}</strong><span>${esc(it.sub)}</span></span><span class="lr-tag cam">${c.streamUrl ? '● וידאו' : 'תמונה'}</span></button>`;
         }).join('')) ||
         '<p class="row-empty">לא נמצא כלום. נסו שם אחר.</p>';
       $$('#searchOut [data-country]').forEach(b => b.onclick = () => { closeSheet(); selectCountry(b.dataset.country); });
@@ -418,9 +432,10 @@ function openAbout() {
 
 /* ---------- surprise ---------- */
 function surprise() {
-  const withImg = state.cameras.filter(c => c.imageUrl || c.streamUrl);
-  if (!withImg.length) { toast('המצלמות עוד נטענות…'); return; }
-  openCamera(withImg[Math.floor(Math.random() * withImg.length)]);
+  const ranked = CamPlayer.rank(state.cameras.filter(c => c.imageUrl || c.streamUrl));
+  if (!ranked.length) { toast('המצלמות עוד נטענות…'); return; }
+  const pool = ranked.slice(0, Math.min(3000, ranked.length));
+  openCamera(pool[Math.floor(Math.random() * pool.length)]);
 }
 
 /* ---------- init ---------- */
