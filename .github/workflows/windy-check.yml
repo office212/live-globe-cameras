@@ -1,3 +1,8 @@
+# Manual check that the WINDY_API_KEY secret works, without ever printing it.
+# Run from the Actions tab -> "Windy key check" -> Run workflow.
+# It queries Israel only and prints counts (total + status breakdown).
+# The key travels in the x-windy-api-key header via the environment;
+# tools/fetch_windy.py never prints it.
 name: Windy key check
 
 on:
@@ -9,31 +14,22 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Query Windy for Israel webcams (counts only)
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Query Windy for Israel (counts only, key never printed)
         env:
           WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
         run: |
-          set -euo pipefail
-          if [ -z "${WINDY_API_KEY:-}" ]; then
+          if [ -z "$WINDY_API_KEY" ]; then
             echo "::error::WINDY_API_KEY secret is not set on this repository."
             exit 1
           fi
-          http=$(curl -sS -o /tmp/windy.json -w '%{http_code}' \
-            -H "x-windy-api-key: ${WINDY_API_KEY}" \
-            "https://api.windy.com/webcams/api/v3/webcams?countries=IL&limit=50&offset=0")
-          echo "Windy HTTP status: ${http}"
-          if [ "${http}" != "200" ]; then
-            echo "::error::Windy returned HTTP ${http} (key rejected or quota)."
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          with open('/tmp/windy.json', encoding='utf-8') as fh:
-              data = json.load(fh)
-          webcams = data.get('webcams') or []
-          total = data.get('total')
-          print(f"Israel webcams returned in this page: {len(webcams)}")
-          print(f"Israel webcams total reported by Windy: {total}")
-          PY
+          python3 tools/fetch_windy.py --countries IL --summary-only
