@@ -1,0 +1,35 @@
+name: Bootstrap unzip
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/bootstrap-unzip.yml'
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract build archive to repo root
+        run: |
+          set -e
+          mkdir -p /tmp/buildx
+          unzip -q live-globe-cameras-upload.zip -d /tmp/buildx
+          rm -rf /tmp/buildx/.git /tmp/buildx/*/.git
+          if [ -f /tmp/buildx/index.html ]; then
+            SRC=/tmp/buildx
+          else
+            SRC=$(dirname "$(find /tmp/buildx -maxdepth 3 -name index.html | head -n 1)")
+          fi
+          echo "Source root: $SRC"
+          cp -a "$SRC"/. .
+          rm -f live-globe-cameras-upload.zip .github/workflows/bootstrap-unzip.yml
+          ls -la
+          test -f index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Publish live-globe-cameras build (46,856 cameras)"
+          git push
